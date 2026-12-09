@@ -2,6 +2,7 @@
   "name": "change-order-cost-control",
   "private": true,
   "version": "0.0.0",
+  "homepage": "https://ckarlosdev.github.io/change-order-control",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "scripts": {
@@ -12,7 +13,9 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test --pass-with-no-tests"
+    "test:e2e": "playwright test --pass-with-no-tests",
+    "predeploy": "pnpm run build",
+    "deploy": "gh-pages -d dist"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -49,6 +52,7 @@
     "eslint-plugin-import-x": "^4.18.1",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
+    "gh-pages": "^6.3.0",
     "globals": "^17.15.0",
     "jsdom": "^29.1.1",
     "msw": "^3.0.8",

@@ -4,10 +4,10 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type ProxyOptions } from 'vite';
 
 // Always '/' or '/segment/.../' so Vite and the router agree on the base path.
-function normalizeBasePath(value: string | undefined): string {
-  const trimmed = (value ?? '').trim().replace(/^\/+|\/+$/g, '');
-  return trimmed ? `/${trimmed}/` : '/';
-}
+// function normalizeBasePath(value: string | undefined): string {
+//   const trimmed = (value ?? '').trim().replace(/^\/+|\/+$/g, '');
+//   return trimmed ? `/${trimmed}/` : '/';
+// }
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -27,7 +27,8 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    base: normalizeBasePath(env.VITE_BASE_PATH),
+    // base: normalizeBasePath(env.VITE_BASE_PATH),
+    base: '/change-order-control/',
     plugins: [react()],
     resolve: {
       alias: {
