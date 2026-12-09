@@ -1,0 +1,4 @@
+# pnpm 11 settings (no workspace packages: single project).
+
+# Carlos decided to turn off pnpm 11's recent-release policy (default 1440 min) in this project.
+minimumReleaseAge: 0

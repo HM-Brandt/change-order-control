@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+
+# Tests
+coverage/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Env files: only .env.example and .env.e2e are versioned (they hold no secrets)
+.env
+.env.*
+!.env.example
+!.env.e2e
+
+# Caches
+.eslintcache
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# Local tools
+.github/modernize/
+
+# AI workflow and planning: kept local, not published
+.claude/
+CLAUDE.md
+workflow.md
+openspec/
+docs/
