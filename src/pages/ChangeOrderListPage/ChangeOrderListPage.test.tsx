@@ -168,6 +168,64 @@ describe('ChangeOrderListPage: list (9.2)', () => {
     expect(names[1]).toContain('Unknown job');
   });
 
+  it('15.1, spec "Orden de la lista": jobs 2402, 2415 and 2408 show as 2415, 2408, 2402, the unknown job last', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    // The fixture only has orders of job 7 (2408) and job 8 (unknown): one more order for job 1
+    // (2402) and one for job 12 (2415), in this test only.
+    const order7 = changeOrders.find((order) => order.id === 7);
+    if (!order7) throw new Error('Fixture change order 7 not found');
+    const extra: ChangeOrderResponseDTO[] = [
+      { ...order7, id: 901, jobId: 1 },
+      { ...order7, id: 902, jobId: 12 },
+    ];
+    server.use(
+      http.get(listUrls.all, () => HttpResponse.json([...extra, ...changeOrders] as JsonBodyType)),
+    );
+    renderApp('/');
+
+    const list = await jobsRegion();
+    const summaries = within(list).getAllByRole('button', { expanded: false });
+    expect(summaries).toHaveLength(4);
+    const order = summaries.map((button) =>
+      ['2415', '2408', '2402', 'Unknown job'].find((label) =>
+        within(button).queryByText(label, { exact: true }),
+      ),
+    );
+    expect(order).toEqual(['2415', '2408', '2402', 'Unknown job']);
+    expect(summaries[0]).toHaveTextContent('Oak Plaza Retail');
+    expect(summaries[1]).toHaveTextContent('Riverside Warehouse');
+    expect(summaries[2]).toHaveTextContent('Maple Street Offices');
+  });
+
+  it('15.1: filtering keeps the descending order ("24" → 2415, 2408, 2402)', async () => {
+    const order7 = changeOrders.find((order) => order.id === 7);
+    if (!order7) throw new Error('Fixture change order 7 not found');
+    server.use(
+      http.get(listUrls.all, () =>
+        HttpResponse.json([
+          { ...order7, id: 901, jobId: 1 },
+          ...changeOrders,
+          { ...order7, id: 902, jobId: 12 },
+        ] as JsonBodyType),
+      ),
+    );
+    const { user } = renderApp('/');
+    await jobsRegion();
+
+    await user.type(searchInput(), '24');
+
+    const list = await jobsRegion();
+    await waitFor(() =>
+      expect(within(list).getAllByRole('button', { expanded: false })).toHaveLength(3),
+    );
+    const names = within(list)
+      .getAllByRole('button', { expanded: false })
+      .map((button) => button.textContent ?? '');
+    expect(names[0]).toContain('Oak Plaza Retail');
+    expect(names[1]).toContain('Riverside Warehouse');
+    expect(names[2]).toContain('Maple Street Offices');
+  });
+
   it('shows the column headers "Job #", "Job Name", "Address" and "Reports" at 1280 px', async () => {
     restoreMatchMedia = mockMatchMedia(1280);
     renderApp('/');

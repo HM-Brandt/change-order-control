@@ -162,6 +162,7 @@ export const en = {
     orderTotal: 'Order total',
     jobTitleFallback: (number: string) => `Job #${number}`,
     task: {
+      crew: 'Crew',
       foreman: 'Foreman',
       labor: 'Labor',
       other: 'Other',

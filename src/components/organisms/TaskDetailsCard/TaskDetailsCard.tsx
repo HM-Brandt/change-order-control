@@ -83,7 +83,58 @@ function ResourceSection({ label, columns, rows, comments }: ResourceSectionProp
   );
 }
 
-/** A task of the change order, read only: crew, hours, resources and comments. */
+function CrewSection({ task }: { task: ChangeOrderTask }) {
+  const headerId = useId();
+  const t = en.detail.task;
+  return (
+    <Box
+      role="group"
+      aria-labelledby={headerId}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}
+    >
+      {/* Same look as a small TableHead cell (theme MuiTableCell.head), so it matches the other cards. */}
+      <Box
+        id={headerId}
+        sx={{
+          typography: 'body2',
+          fontWeight: 600,
+          color: 'text.secondary',
+          bgcolor: 'background.default',
+          px: 2,
+          py: 0.75,
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        {t.crew}
+      </Box>
+      <Box
+        component="dl"
+        sx={{
+          m: 0,
+          px: 2,
+          py: 1.5,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: 2,
+        }}
+      >
+        <LabeledValue label={t.foreman}>{task.foreman}</LabeledValue>
+        <LabeledValue label={t.labor}>{task.labor}</LabeledValue>
+        <LabeledValue label={t.other}>{task.other}</LabeledValue>
+        <LabeledValue label={t.totalHours}>{task.totalHours}</LabeledValue>
+      </Box>
+      {hasText(task.comments) && (
+        <Box component="dl" sx={{ m: 0, px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          {/* LabeledValue's <dd> already wraps long text (overflowWrap: 'anywhere'). */}
+          <LabeledValue label={t.comments}>{task.comments}</LabeledValue>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+/** A task of the change order, read only: crew (hours and comments) and resources. */
 export function TaskDetailsCard({ task }: TaskDetailsCardProps) {
   const titleId = useId();
   const t = en.detail.task;
@@ -126,44 +177,19 @@ export function TaskDetailsCard({ task }: TaskDetailsCardProps) {
         </Typography>
       )}
       <Box
-        component="dl"
         sx={{
-          m: 0,
-          mt: 2,
+          mt: 2.5,
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
           gap: 2,
+          alignItems: 'start',
         }}
       >
-        <LabeledValue label={t.foreman}>{task.foreman}</LabeledValue>
-        <LabeledValue label={t.labor}>{task.labor}</LabeledValue>
-        <LabeledValue label={t.other}>{task.other}</LabeledValue>
-        <LabeledValue label={t.totalHours}>{task.totalHours}</LabeledValue>
+        <CrewSection task={task} />
+        {sections.map((section) => (
+          <ResourceSection key={section.label} {...section} />
+        ))}
       </Box>
-      {sections.length > 0 && (
-        <Box
-          sx={{
-            mt: 2.5,
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-            gap: 2,
-            alignItems: 'start',
-          }}
-        >
-          {sections.map((section) => (
-            <ResourceSection key={section.label} {...section} />
-          ))}
-        </Box>
-      )}
-      {hasText(task.comments) && (
-        <Box component="dl" sx={{ m: 0, mt: 2.5 }}>
-          <LabeledValue label={t.comments}>
-            <Box component="span" sx={{ display: 'block', maxWidth: '72ch' }}>
-              {task.comments}
-            </Box>
-          </LabeledValue>
-        </Box>
-      )}
     </Paper>
   );
 }

@@ -233,3 +233,117 @@ describe('TaskDetailsCard (7.3), omission rules', () => {
     expect(container.textContent).not.toMatch(/null/i);
   });
 });
+
+// 15.2, spec change-order-detail "Card Crew de cada tarea": Foreman, Labor, Other, Total hours and
+// the task's general comments live together in the "Crew" card, the first card of the grid.
+describe('TaskDetailsCard (15.2), Crew card', () => {
+  const task19 = fixtureTask(20, 19);
+  const crewCard = () => screen.getByRole('group', { name: 'Crew' });
+  /** The `<dt>` labels inside `scope`, in DOM order. */
+  const termsOf = (scope: HTMLElement) =>
+    [...scope.querySelectorAll('dt')].map((term) => term.textContent);
+
+  it('task 19: the "Crew" group holds Foreman 1, Labor 2, Other 0 and Total hours 35, in that order', () => {
+    renderWithTheme(<TaskDetailsCard task={task19} />);
+
+    const crew = crewCard();
+    expect(within(crew).getByText('Crew')).toBeInTheDocument();
+    expect(valueOf('Foreman', crew)).toHaveTextContent(/^1$/);
+    expect(valueOf('Labor', crew)).toHaveTextContent(/^2$/);
+    expect(valueOf('Other', crew)).toHaveTextContent(/^0$/);
+    expect(valueOf('Total hours', crew)).toHaveTextContent(/^35$/);
+    expect(termsOf(crew)).toEqual(['Foreman', 'Labor', 'Other', 'Total hours']);
+    // The four values are only in the Crew card.
+    expect(screen.getAllByText('Foreman', { selector: 'dt' })).toHaveLength(1);
+    expect(screen.getAllByText('Total hours', { selector: 'dt' })).toHaveLength(1);
+  });
+
+  it('task 19: Crew is the first card of the grid, before the Equipment table in the DOM', () => {
+    renderWithTheme(<TaskDetailsCard task={task19} />);
+
+    const crew = crewCard();
+    const equipment = screen.getByRole('table', { name: 'Equipment' });
+    expect(crew.compareDocumentPosition(equipment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(crew).not.toContainElement(equipment);
+    // Same grid: Crew is the first card and the Equipment card is its sibling.
+    const grid = crew.parentElement!;
+    expect(grid.firstElementChild).toBe(crew);
+    expect(grid).toContainElement(equipment);
+  });
+
+  it('spec "Crew con comentario": foreman 1, labor 2, other 0, 35 hours and "crew note" are in Crew, before Equipment', () => {
+    const task: ChangeOrderTask = { ...task19, comments: 'crew note' };
+    renderWithTheme(<TaskDetailsCard task={task} />);
+
+    const crew = crewCard();
+    expect(valueOf('Foreman', crew)).toHaveTextContent(/^1$/);
+    expect(valueOf('Labor', crew)).toHaveTextContent(/^2$/);
+    expect(valueOf('Other', crew)).toHaveTextContent(/^0$/);
+    expect(valueOf('Total hours', crew)).toHaveTextContent(/^35$/);
+    expect(valueOf('Comments', crew)).toHaveTextContent(/^crew note$/);
+    expect(termsOf(crew)).toEqual(['Foreman', 'Labor', 'Other', 'Total hours', 'Comments']);
+    // The comment shows once, only in Crew; the equipment comment "fggh" stays with its table.
+    expect(screen.getAllByText('crew note')).toHaveLength(1);
+    const equipmentBox = screen.getByRole('table', { name: 'Equipment' }).parentElement!;
+    expect(within(equipmentBox).queryByText('crew note')).toBeNull();
+    expect(within(crew).queryByText('fggh')).toBeNull();
+    expect(
+      crew.compareDocumentPosition(screen.getByRole('table', { name: 'Equipment' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['null', null],
+    ['empty', ''],
+    ['blank', '   '],
+  ])(
+    'spec "Crew sin comentario": a %s comment shows only the four values in Crew, without "Comments" or "null"',
+    (_label, comments) => {
+      const task: ChangeOrderTask = { ...task19, comments };
+      renderWithTheme(<TaskDetailsCard task={task} />);
+
+      const crew = crewCard();
+      expect(termsOf(crew)).toEqual(['Foreman', 'Labor', 'Other', 'Total hours']);
+      expect(within(crew).queryByText('Comments')).toBeNull();
+      expect(crew.textContent).not.toMatch(/null/i);
+    },
+  );
+
+  it('task 11 of Change Order 12: the general comment "sfs" is inside Crew, not after the resources', () => {
+    renderWithTheme(<TaskDetailsCard task={fixtureTask(12, 11)} />);
+
+    const crew = crewCard();
+    expect(valueOf('Comments', crew)).toHaveTextContent(/^sfs$/);
+    expect(valueOf('Other', crew)).toHaveTextContent(/^3$/);
+    expect(valueOf('Total hours', crew)).toHaveTextContent(/^4$/);
+    // Crew first, then Equipment, Tools and Dumpsters.
+    const cards = [...crew.parentElement!.children];
+    expect(cards).toHaveLength(4);
+    expect(cards[0]).toBe(crew);
+    expect(
+      within(cards[1] as HTMLElement).getByRole('table', { name: 'Equipment' }),
+    ).toBeInTheDocument();
+    expect(
+      within(cards[2] as HTMLElement).getByRole('table', { name: 'Tools' }),
+    ).toBeInTheDocument();
+    expect(
+      within(cards[3] as HTMLElement).getByRole('table', { name: 'Dumpsters' }),
+    ).toBeInTheDocument();
+  });
+
+  it('a task without resources (task 17 of Change Order 18) shows only the Crew card, in 0', () => {
+    const { container } = renderWithTheme(<TaskDetailsCard task={fixtureTask(18, 17)} />);
+
+    const crew = crewCard();
+    expect(crew.parentElement!.children).toHaveLength(1);
+    expect(screen.getAllByRole('group')).toEqual([crew]);
+    expect(termsOf(crew)).toEqual(['Foreman', 'Labor', 'Other', 'Total hours']);
+    for (const label of ['Foreman', 'Labor', 'Other', 'Total hours']) {
+      expect(valueOf(label, crew)).toHaveTextContent(/^0$/);
+    }
+    expect(screen.queryAllByRole('table')).toEqual([]);
+    expect(screen.queryByText('Comments')).toBeNull();
+    expect(container.textContent).not.toMatch(/null/i);
+  });
+});

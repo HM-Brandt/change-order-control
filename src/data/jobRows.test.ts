@@ -47,7 +47,8 @@ describe('buildJobRows (4.2, spec "Lista de jobs con Change Orders")', () => {
       jobsById,
     );
 
-    expect(rows.map((row) => row.jobId)).toEqual([1, 7, 8]);
+    // 2408 (job 7) before 2402 (job 1): descending by number (15.1); the unknown job 8 last.
+    expect(rows.map((row) => row.jobId)).toEqual([7, 1, 8]);
     expect(rows[2]).toEqual({ jobId: 8, job: null, total: 1, uncostedFinalized: 0 });
   });
 
@@ -63,13 +64,13 @@ describe('buildJobRows (4.2, spec "Lista de jobs con Change Orders")', () => {
   });
 
   it('a job without change orders does not appear (job 12 is in the gateway but not in the summary)', () => {
-    const rows = buildJobRows(summaryOf(7, 1), jobsById);
+    const rows = buildJobRows(summaryOf(1, 7), jobsById);
 
-    expect(rows.map((row) => row.jobId)).toEqual([1, 7]);
+    expect(rows.map((row) => row.jobId)).toEqual([7, 1]);
     expect(rows.some((row) => row.jobId === 12)).toBe(false);
   });
 
-  it('orders by job number numerically: "2402" before "2410", and "999" before both', () => {
+  it('15.1: orders by job number descending and numerically: 2410, 2402, then 999', () => {
     const byId = indexBy(
       [
         job({ jobsId: 101, number: '2410' }),
@@ -81,7 +82,47 @@ describe('buildJobRows (4.2, spec "Lista de jobs con Change Orders")', () => {
 
     const rows = buildJobRows(summaryOf(101, 102, 103), byId);
 
-    expect(rows.map((row) => row.job?.number)).toEqual(['999', '2402', '2410']);
+    expect(rows.map((row) => row.job?.number)).toEqual(['2410', '2402', '999']);
+  });
+
+  it('15.1, spec "Orden de la lista": jobs 2402, 2415 and 2408 are listed as 2415, 2408, 2402', () => {
+    const rows = buildJobRows(summaryOf(1, 12, 7), jobsById);
+
+    expect(rows.map((row) => row.job?.number)).toEqual(['2415', '2408', '2402']);
+  });
+
+  it('15.1: unknown jobs go after every known job, ordered by jobId ascending', () => {
+    const rows = buildJobRows(summaryOf(40, 1, 8, 12, 30, 7), jobsById);
+
+    expect(rows.map((row) => [row.jobId, row.job?.number ?? null])).toEqual([
+      [12, '2415'],
+      [7, '2408'],
+      [1, '2402'],
+      [8, null],
+      [30, null],
+      [40, null],
+    ]);
+  });
+
+  it('15.1: two jobs with the same number are ordered by jobId ascending', () => {
+    const byId = indexBy(
+      [
+        job({ jobsId: 205, number: '2410' }),
+        job({ jobsId: 201, number: '2410' }),
+        job({ jobsId: 203, number: '2420' }),
+        job({ jobsId: 202, number: '2402' }),
+      ],
+      (item) => item.jobsId,
+    );
+
+    const rows = buildJobRows(summaryOf(205, 202, 201, 203), byId);
+
+    expect(rows.map((row) => [row.jobId, row.job?.number])).toEqual([
+      [203, '2420'],
+      [201, '2410'],
+      [205, '2410'],
+      [202, '2402'],
+    ]);
   });
 
   it('an empty summary gives no rows', () => {
@@ -192,7 +233,8 @@ describe('job search (4.2, spec "Filtro de jobs")', () => {
     expect(filterJobRows(rows, 'zzz-no-match')).toEqual([]);
   });
 
-  it('keeps the rows in their original order', () => {
-    expect(numbersOf(filterJobRows(rows, '24'))).toEqual(['2402', '2408', '2415', '2420']);
+  it('keeps the rows in their original (descending) order', () => {
+    expect(numbersOf(rows)).toEqual(['2420', '2415', '2408', '2402', null]);
+    expect(numbersOf(filterJobRows(rows, '24'))).toEqual(['2420', '2415', '2408', '2402']);
   });
 });

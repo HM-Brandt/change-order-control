@@ -15,7 +15,7 @@ export function indexBy<T>(items: T[], key: (item: T) => number): Map<number, T>
 
 function compareRows(a: JobRow, b: JobRow): number {
   if (a.job && b.job) {
-    const byNumber = (a.job.number ?? '').localeCompare(b.job.number ?? '', undefined, {
+    const byNumber = (b.job.number ?? '').localeCompare(a.job.number ?? '', undefined, {
       numeric: true,
     });
     return byNumber !== 0 ? byNumber : a.jobId - b.jobId;
@@ -26,8 +26,8 @@ function compareRows(a: JobRow, b: JobRow): number {
 }
 
 /**
- * One row per job in the summary (jobs without orders are not in it). Sorted by job number
- * (numeric compare); unknown jobs go last, by `jobId`.
+ * One row per job in the summary (jobs without orders are not in it). Sorted by job number,
+ * descending (numeric compare); unknown jobs go last, by `jobId`.
  */
 export function buildJobRows(
   summary: ChangeOrderJobSummary[],
