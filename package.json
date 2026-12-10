@@ -15,7 +15,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --pass-with-no-tests",
     "predeploy": "pnpm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist && gh-pages -d dist -r git@github-ckarlos-dev:ckarlosdev/change-order-control.git"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
