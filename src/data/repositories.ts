@@ -5,6 +5,7 @@ import type {
   ChangeOrderResponseDTO,
   Employee,
   Job,
+  PdfReportItem,
   SaveCostsRequest,
 } from '@/types';
 import { summarizeByJob } from './summarizeByJob';
@@ -47,4 +48,35 @@ export async function getCosts(id: number): Promise<ChangeOrderCosts> {
 export async function saveCosts(id: number, body: SaveCostsRequest): Promise<ChangeOrderCosts> {
   const { data } = await jobManagement.put<ChangeOrderCosts>(`/change-order/${id}/costs`, body);
   return data;
+}
+
+const PDF_TYPE = 'application/pdf';
+
+/** The viewer needs the PDF type on the Blob: a server that answers another type still opens. */
+function asPdf(blob: Blob): Blob {
+  return blob.type === PDF_TYPE ? blob : new Blob([blob], { type: PDF_TYPE });
+}
+
+/**
+ * The PDF of one change order (D16). Undefined fields are not sent. A missing order rejects with
+ * `ApiError` status 404 and the server's message.
+ */
+export async function getChangeOrderPdf(item: PdfReportItem): Promise<Blob> {
+  const { changeOrderId, jobNumber, jobName, employeeName } = item;
+  const { data } = await jobManagement.get<Blob>(`/reports/change-orders/${changeOrderId}/pdf`, {
+    params: { jobNumber, jobName, employeeName },
+    responseType: 'blob',
+  });
+  return asPdf(data);
+}
+
+/**
+ * One PDF with every order, in the order of `items` (D16 batch endpoint).
+ * The body is the bare array of 1–50 items, not an object wrapping it.
+ */
+export async function getChangeOrdersPdf(items: PdfReportItem[]): Promise<Blob> {
+  const { data } = await jobManagement.post<Blob>('/reports/change-orders/pdf', items, {
+    responseType: 'blob',
+  });
+  return asPdf(data);
 }

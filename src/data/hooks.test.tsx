@@ -13,6 +13,7 @@ import {
   useCosts,
   useEmployees,
   useJobs,
+  usePrintChangeOrders,
   useSaveCosts,
 } from './hooks';
 import { queryKeys } from './queryKeys';
@@ -27,6 +28,8 @@ vi.mock('./repositories', () => ({
   getChangeOrder: vi.fn(),
   getCosts: vi.fn(),
   saveCosts: vi.fn(),
+  getChangeOrderPdf: vi.fn(),
+  getChangeOrdersPdf: vi.fn(),
 }));
 
 const repo = vi.mocked(repositories);
@@ -226,5 +229,54 @@ describe('useSaveCosts (4.1, D3)', () => {
     });
     expect(invalidate).not.toHaveBeenCalled();
     expect(isInvalidated(['co', 20])).toBe(false);
+  });
+});
+
+describe('usePrintChangeOrders (16.1, D16)', () => {
+  const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
+  const item20 = { changeOrderId: 20, jobNumber: '2408', jobName: 'Riverside Warehouse' };
+  const item21 = { changeOrderId: 21, jobNumber: '2408', jobName: 'Riverside Warehouse' };
+
+  beforeEach(() => {
+    repo.getChangeOrderPdf.mockResolvedValue(pdf);
+    repo.getChangeOrdersPdf.mockResolvedValue(pdf);
+  });
+
+  it('one item uses the single GET (getChangeOrderPdf)', async () => {
+    const { result } = renderHook(() => usePrintChangeOrders(), { wrapper });
+
+    let blob: Blob | undefined;
+    await act(async () => {
+      blob = await result.current.mutateAsync([item20]);
+    });
+
+    expect(blob).toBe(pdf);
+    expect(repo.getChangeOrderPdf).toHaveBeenCalledTimes(1);
+    expect(repo.getChangeOrderPdf).toHaveBeenCalledWith(item20);
+    expect(repo.getChangeOrdersPdf).not.toHaveBeenCalled();
+  });
+
+  it('two items use the batch POST (getChangeOrdersPdf) with both, in order', async () => {
+    const { result } = renderHook(() => usePrintChangeOrders(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync([item21, item20]);
+    });
+
+    expect(repo.getChangeOrdersPdf).toHaveBeenCalledTimes(1);
+    expect(repo.getChangeOrdersPdf).toHaveBeenCalledWith([item21, item20]);
+    expect(repo.getChangeOrderPdf).not.toHaveBeenCalled();
+  });
+
+  it('caches and invalidates nothing', async () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => usePrintChangeOrders(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync([item20]);
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 });

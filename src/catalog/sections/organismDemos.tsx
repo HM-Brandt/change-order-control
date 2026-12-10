@@ -34,6 +34,38 @@ export function DevLoginFormDemo(props: Omit<DevLoginFormProps, 'onSubmit'>) {
   );
 }
 
+interface ReportListSelectionDemoProps {
+  /** Ids selected at first. */
+  initialIds: number[];
+  maxSelection?: number;
+}
+
+/** Selection on: the checkboxes change it, and "Print selected" shows the ids it would print. */
+export function ReportListSelectionDemo({
+  initialIds,
+  maxSelection,
+}: ReportListSelectionDemoProps) {
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set(initialIds));
+  const [printedIds, setPrintedIds] = useState<number[] | null>(null);
+  return (
+    <Stack spacing={1.5}>
+      <ReportList
+        status="success"
+        reports={demoReports}
+        selectedIds={selectedIds}
+        onSelectedIdsChange={setSelectedIds}
+        onPrintSelected={setPrintedIds}
+        maxSelection={maxSelection}
+      />
+      {printedIds && (
+        <Typography variant="caption" color="textSecondary" role="status">
+          {dummy.lastPrint(printedIds)}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
 /** Starts in error; Retry loads the reports. */
 export function ReportListRetryDemo() {
   const [status, setStatus] = useState<'error' | 'success'>('error');

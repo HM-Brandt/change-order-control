@@ -28,7 +28,8 @@ export function useIdCopyFeedback(): IdCopyFeedback {
 
   const snackbar = (
     <Snackbar
-      key={state.key}
+      // Prefixed: pages render this next to other snackbars whose counters also start at 0.
+      key={`copy-${state.key}`}
       open={state.open}
       message={state.message}
       autoHideDuration={3000}

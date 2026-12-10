@@ -25,6 +25,8 @@ export interface CostsSlots {
   footer?: ReactNode;
   /** The "Unsaved draft found" ActionAlert, for the header slot; null if none. */
   draftAlert: ReactNode | null;
+  /** The form has unsaved changes; always `false` while loading, on error or without tasks. */
+  dirty: boolean;
 }
 
 export interface CostsSectionProps {
@@ -193,7 +195,7 @@ function CostsForm({ changeOrder: co, initialCosts, children }: CostsFormProps) 
 
   return (
     <FormProvider {...form}>
-      {children({ costs, footer, draftAlert })}
+      {children({ costs, footer, draftAlert, dirty: isDirty })}
       {leaveDialog}
       {snackbar}
     </FormProvider>
@@ -208,7 +210,7 @@ export function CostsSection({ changeOrder: co, children }: CostsSectionProps) {
   const hasTasks = co.tasks.length > 0;
   const costs = useCosts(co.id, { enabled: hasTasks });
 
-  if (!hasTasks) return children({ costs: null, draftAlert: null });
+  if (!hasTasks) return children({ costs: null, draftAlert: null, dirty: false });
 
   if (costs.data !== undefined) {
     return (
@@ -235,5 +237,5 @@ export function CostsSection({ changeOrder: co, children }: CostsSectionProps) {
   } else {
     content = <LoadingIndicator label={en.costs.loading} showLabel />;
   }
-  return children({ costs: content, draftAlert: null });
+  return children({ costs: content, draftAlert: null, dirty: false });
 }

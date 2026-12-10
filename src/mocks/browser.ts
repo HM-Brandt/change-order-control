@@ -6,10 +6,12 @@ import { createCostsStore } from './costsStore';
 import { createAuthHandlers } from './handlers/auth';
 import { createAmountOverlayHandlers, createCostsHandlers, type LoadOrder } from './handlers/costs';
 import { createFixtureApiHandlers } from './handlers/fixtureApi';
+import { createPdfBatchHandler } from './handlers/reports';
 
 // Dev only (D8): main.tsx imports this module dynamically behind import.meta.env.DEV.
-// Two modes: VITE_MOCK_API mocks every endpoint with the fixtures (e2e tests); otherwise only
-// `/costs` is mocked, over the real API (VITE_MOCK_COSTS).
+// Two modes: VITE_MOCK_API mocks every endpoint with the fixtures (e2e tests), PDF reports
+// included; otherwise only `/costs` (VITE_MOCK_COSTS) and/or the batch PDF `POST`
+// (VITE_MOCK_PDF_BATCH, D16) are mocked, over the real API. The single PDF `GET` stays real.
 
 /** Reads the real order (status and tasks) from job-management with the app's own token. */
 const loadOrderFromApi: LoadOrder = async (id, request) => {
@@ -36,10 +38,16 @@ const loadOrderFromApi: LoadOrder = async (id, request) => {
 function createHandlers(): HttpHandler[] {
   const store = createCostsStore();
   if (env.mockApi) return [...createAuthHandlers(), ...createFixtureApiHandlers(store)];
-  return [
-    ...createCostsHandlers({ store, loadOrder: loadOrderFromApi }),
-    ...createAmountOverlayHandlers(store),
-  ];
+  const handlers: HttpHandler[] = [];
+  if (env.mockCosts) {
+    handlers.push(
+      ...createCostsHandlers({ store, loadOrder: loadOrderFromApi }),
+      ...createAmountOverlayHandlers(store),
+    );
+  }
+  // Every id exists here: the real orders are not known, and the PDF is fake anyway.
+  if (env.mockPdfBatch) handlers.push(createPdfBatchHandler());
+  return handlers;
 }
 
 /**

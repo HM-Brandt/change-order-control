@@ -6,7 +6,7 @@ import type { ChangeOrderCosts, ChangeOrderResponseDTO, SaveCostsRequest } from 
 // (list queries, an expanded job's reports, one order and its costs), which the browser
 // "mock API" mode used by the e2e tests shares.
 
-export { errorResponse } from '@/mocks';
+export { buildFakePdf, errorResponse, pdfBatchUrl, pdfUrl } from '@/mocks';
 
 export const listUrls = apiUrls;
 

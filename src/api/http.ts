@@ -45,6 +45,35 @@ function toApiError(error: unknown): ApiError {
   return new ApiError(message, { status: null, data: undefined, cause: error });
 }
 
+/** Duck-typed: a Blob from another realm (jsdom in tests) fails `instanceof Blob`. */
+function isBlobLike(value: unknown): value is Blob {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Blob).text === 'function' &&
+    typeof (value as Blob).size === 'number'
+  );
+}
+
+/**
+ * With `responseType: 'blob'` (D16) the error body arrives as a Blob too. It is replaced with its
+ * JSON (the `ApiErrorBody`) or its text, so `toApiError` keeps the server's `message`.
+ */
+async function decodeBlobErrorBody(error: unknown): Promise<void> {
+  if (!axios.isAxiosError(error) || !error.response || !isBlobLike(error.response.data)) return;
+  let text: string;
+  try {
+    text = await error.response.data.text();
+  } catch {
+    return;
+  }
+  try {
+    error.response.data = JSON.parse(text) as unknown;
+  } catch {
+    error.response.data = text;
+  }
+}
+
 function setBearer(config: InternalAxiosRequestConfig, token: string | null): void {
   if (token) config.headers.set('Authorization', `Bearer ${token}`);
   config[sentTokenKey] = token;
@@ -64,6 +93,7 @@ export function createApiClient(baseURL: string): AxiosInstance {
   });
 
   client.interceptors.response.use(undefined, async (error: unknown) => {
+    await decodeBlobErrorBody(error);
     if (!axios.isAxiosError(error) || error.response?.status !== 401 || !error.config) {
       throw toApiError(error);
     }

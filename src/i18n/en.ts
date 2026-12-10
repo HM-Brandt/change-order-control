@@ -136,6 +136,14 @@ export const en = {
         date
           ? `Open change order from ${managerName}, ${date}`
           : `Open change order from ${managerName}`,
+      selectAll: 'Select all reports',
+      selectLabel: (orderNumber: number, managerName: string, date: string) =>
+        date
+          ? `Select change order #${orderNumber} from ${managerName}, ${date}`
+          : `Select change order #${orderNumber} from ${managerName}`,
+      selectedCount: (n: number) => (n === 1 ? '1 selected' : `${n} selected`),
+      printSelected: 'Print selected',
+      tooMany: (max: number) => `Select up to ${max} reports to print.`,
     },
     jobsLabel: 'Jobs with change orders',
     loadingReports: 'Loading reports…',
@@ -176,6 +184,17 @@ export const en = {
       comments: 'Comments',
     },
     noSignatures: 'No signatures on this change order.',
+  },
+  print: {
+    print: 'Print',
+    printLabel: (orderNumber: number) => `Print change order #${orderNumber}`,
+    preparing: 'Preparing PDF…',
+    failed: "Couldn't generate the PDF.",
+    popupBlocked: 'Allow pop-ups for this site to open the PDF.',
+    unsavedTitle: 'Print the saved version?',
+    unsavedBody: "The PDF shows the last saved costs. Your unsaved changes won't appear.",
+    unsavedConfirm: 'Print anyway',
+    unsavedCancel: 'Cancel',
   },
   session: {
     expired: 'Your session has expired. Sign in again.',

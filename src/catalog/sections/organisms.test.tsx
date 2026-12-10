@@ -5,7 +5,12 @@ import * as organisms from '@/components/organisms';
 import * as devLoginForm from '@/components/organisms/DevLoginForm';
 import { mockMatchMedia } from '@/test/mockMatchMedia';
 import { renderWithTheme } from '@/test/renderWithTheme';
-import { DevLoginFormDemo, JobAccordionListDemo, TaskCostEditorDemo } from './organismDemos';
+import {
+  DevLoginFormDemo,
+  JobAccordionListDemo,
+  ReportListSelectionDemo,
+  TaskCostEditorDemo,
+} from './organismDemos';
 import { savedLines } from './organismData';
 import { entries } from './organisms';
 
@@ -147,5 +152,48 @@ describe('catalog: AppHeader states (14.2)', () => {
       expect(within(header).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
       unmount();
     }
+  });
+});
+
+describe('catalog: ReportList selection states (16.4)', () => {
+  const entry = entries.find((item) => item.name === 'ReportList');
+
+  it('has the "with selection" and "over the limit" states', () => {
+    const labels = entry?.states.map((state) => state.label) ?? [];
+    expect(labels).toContain(
+      'With selection (2 of 3 selected; click to change, Print selected shows the ids)',
+    );
+    expect(labels).toContain('With selection over the limit (max 1)');
+  });
+
+  it.each([1280, 375])(
+    'at %i px "with selection" starts with 2 of 3 selected and "Print selected" shows them in list order',
+    async (width) => {
+      restoreMatchMedia = mockMatchMedia(width);
+      const user = userEvent.setup();
+      renderWithTheme(<ReportListSelectionDemo initialIds={[20, 19]} />);
+
+      expect(screen.getByText('2 selected')).toBeInTheDocument();
+      const boxes = screen
+        .getAllByRole('listitem')
+        .map((item) => within(item).getByRole('checkbox'));
+      expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, false]);
+      expect(screen.getByRole('checkbox', { name: 'Select all reports' })).toHaveAttribute(
+        'data-indeterminate',
+        'true',
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Print selected' }));
+
+      expect(screen.getByText('Print selected: 20, 19')).toBeInTheDocument();
+    },
+  );
+
+  it('"over the limit" disables "Print selected" and shows the limit', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<ReportListSelectionDemo initialIds={[20, 19]} maxSelection={1} />);
+
+    expect(screen.getByRole('button', { name: 'Print selected' })).toBeDisabled();
+    expect(screen.getByText('Select up to 1 reports to print.')).toBeInTheDocument();
   });
 });

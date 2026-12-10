@@ -8,9 +8,9 @@ import { createRoot } from 'react-dom/client';
 import { App } from '@/app/App';
 import { env } from '@/lib/env';
 
-// D8: the mock starts before the first request (only /costs, or the whole API with VITE_MOCK_API).
-// The DEV guard drops it from the build.
-if (import.meta.env.DEV && (env.mockCosts || env.mockApi)) {
+// D8: the mock starts before the first request (/costs and/or the batch PDF, or the whole API with
+// VITE_MOCK_API). The DEV guard drops it from the build.
+if (import.meta.env.DEV && (env.mockCosts || env.mockApi || env.mockPdfBatch)) {
   const { startMockWorker } = await import('@/mocks/browser');
   await startMockWorker();
 }

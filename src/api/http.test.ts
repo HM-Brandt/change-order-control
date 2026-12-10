@@ -466,3 +466,203 @@ describe('ApiError', () => {
     expect(localStorage.getItem('auth_token')).toBe('access-old');
   });
 });
+
+describe('PDF as a Blob (16.1, D16)', () => {
+  const PDF = '*/api/v2/job-management/reports/change-orders/:id/pdf';
+  const pdfBytes = () => new TextEncoder().encode('%PDF-1.4\n%%EOF');
+
+  it('a 200 with responseType "blob" resolves with the PDF as a Blob', async () => {
+    const { jobManagement } = await load();
+    signIn('access-1');
+    server.use(
+      http.get(PDF, () =>
+        HttpResponse.arrayBuffer(pdfBytes().buffer, {
+          headers: { 'Content-Type': 'application/pdf' },
+        }),
+      ),
+    );
+
+    const response = await jobManagement.get<Blob>('/reports/change-orders/20/pdf', {
+      responseType: 'blob',
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.data.text()).toBe('%PDF-1.4\n%%EOF');
+  });
+
+  it('a 404 with a JSON body and responseType "blob" rejects with an ApiError carrying the server message', async () => {
+    const { jobManagement, ApiError } = await load();
+    signIn();
+    const body = {
+      message: 'Change order not found with id: 1',
+      timestamp: '2026-12-09T10:00:00Z',
+      status: 404,
+    };
+    server.use(http.get(PDF, () => HttpResponse.json(body, { status: 404 })));
+
+    const error = await jobManagement
+      .get('/reports/change-orders/1/pdf', { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    const apiError = error as InstanceType<typeof ApiError>;
+    expect(apiError.message).toBe('Change order not found with id: 1');
+    expect(apiError.status).toBe(404);
+    expect(apiError.data).toEqual(body);
+  });
+
+  it('a 400 of the batch POST with a JSON body and responseType "blob" keeps the server message', async () => {
+    const { jobManagement, ApiError } = await load();
+    signIn();
+    // The backend's "Validation failed" body for an empty array (D16).
+    const body = {
+      message: 'Validation failed',
+      errors: [{ path: 'size', message: 'must have at least 1 element' }],
+      timestamp: 'x',
+      status: 400,
+    };
+    server.use(
+      http.post('*/api/v2/job-management/reports/change-orders/pdf', () =>
+        HttpResponse.json(body, { status: 400 }),
+      ),
+    );
+
+    const error = await jobManagement
+      .post('/reports/change-orders/pdf', [], { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as InstanceType<typeof ApiError>).message).toBe('Validation failed');
+    expect((error as InstanceType<typeof ApiError>).status).toBe(400);
+    expect((error as InstanceType<typeof ApiError>).data).toEqual(body);
+  });
+
+  it('a 500 with a text body and responseType "blob" rejects with that text as message and data', async () => {
+    const { jobManagement, ApiError } = await load();
+    signIn();
+    server.use(http.get(PDF, () => HttpResponse.text('PDF generation failed', { status: 500 })));
+
+    const error = await jobManagement
+      .get('/reports/change-orders/20/pdf', { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    const apiError = error as InstanceType<typeof ApiError>;
+    expect(apiError.message).toBe('PDF generation failed');
+    expect(apiError.status).toBe(500);
+    expect(apiError.data).toBe('PDF generation failed');
+  });
+
+  it('a 500 with an empty body and responseType "blob" falls back to the Axios message', async () => {
+    const { jobManagement, ApiError } = await load();
+    signIn();
+    server.use(http.get(PDF, () => new HttpResponse(null, { status: 500 })));
+
+    const error = await jobManagement
+      .get('/reports/change-orders/20/pdf', { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as InstanceType<typeof ApiError>).message).toBe(
+      'Request failed with status code 500',
+    );
+  });
+
+  it('401 → refresh → retry works the same with responseType "blob" and resolves with the PDF', async () => {
+    const { jobManagement } = await load();
+    signIn('access-old', 'refresh-1');
+    const seen: Array<string | null> = [];
+    server.use(
+      http.get(PDF, ({ request }) => {
+        const auth = request.headers.get('authorization');
+        seen.push(auth);
+        return auth === 'Bearer access-new'
+          ? HttpResponse.arrayBuffer(pdfBytes().buffer, {
+              headers: { 'Content-Type': 'application/pdf' },
+            })
+          : unauthorized();
+      }),
+    );
+    const refreshBodies = refreshSucceeds('access-new', 'refresh-2');
+
+    const response = await jobManagement.get<Blob>('/reports/change-orders/20/pdf', {
+      responseType: 'blob',
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.data.text()).toBe('%PDF-1.4\n%%EOF');
+    expect(refreshBodies).toEqual([{ refreshToken: 'refresh-1' }]);
+    expect(seen).toEqual(['Bearer access-old', 'Bearer access-new']);
+    expect(localStorage.getItem('auth_token')).toBe('access-new');
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-2');
+  });
+
+  it('three blob requests expiring together share one refresh', async () => {
+    const { jobManagement } = await load();
+    signIn('access-old', 'refresh-1');
+    server.use(
+      http.get(PDF, ({ request }) =>
+        request.headers.get('authorization') === 'Bearer access-new'
+          ? HttpResponse.arrayBuffer(pdfBytes().buffer, {
+              headers: { 'Content-Type': 'application/pdf' },
+            })
+          : unauthorized(),
+      ),
+    );
+    const refreshBodies = refreshSucceeds('access-new', 'refresh-2');
+
+    const responses = await Promise.all(
+      [20, 21, 22].map((id) =>
+        jobManagement.get<Blob>(`/reports/change-orders/${id}/pdf`, { responseType: 'blob' }),
+      ),
+    );
+
+    expect(refreshBodies).toHaveLength(1);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+  });
+
+  it('refresh rejected with responseType "blob": session ends and the request rejects with ApiError', async () => {
+    const { jobManagement, onSessionEnding, ApiError, SessionEndedError } = await load();
+    signIn('access-old', 'refresh-used');
+    server.use(
+      http.get(PDF, () => unauthorized()),
+      http.post(REFRESH, () => HttpResponse.text('Refresh token revoked', { status: 401 })),
+    );
+    const ending = watchSessionEnding(onSessionEnding);
+
+    const error = await jobManagement
+      .get('/reports/change-orders/20/pdf', { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as InstanceType<typeof ApiError>).cause).toBeInstanceOf(SessionEndedError);
+    expect(ending).toHaveBeenCalledWith('refresh-failed');
+    expect(localStorage.getItem('auth_token')).toBeNull();
+  });
+
+  it('a 404 after the refresh retry keeps the server message', async () => {
+    const { jobManagement, ApiError } = await load();
+    signIn('access-old', 'refresh-1');
+    server.use(
+      http.get(PDF, ({ request }) =>
+        request.headers.get('authorization') === 'Bearer access-new'
+          ? HttpResponse.json(
+              { message: 'Change order not found with id: 999', timestamp: 'x', status: 404 },
+              { status: 404 },
+            )
+          : unauthorized(),
+      ),
+    );
+    refreshSucceeds('access-new', 'refresh-2');
+
+    const error = await jobManagement
+      .get('/reports/change-orders/999/pdf', { responseType: 'blob' })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as InstanceType<typeof ApiError>).status).toBe(404);
+    expect((error as InstanceType<typeof ApiError>).message).toBe(
+      'Change order not found with id: 999',
+    );
+  });
+});

@@ -15,6 +15,7 @@ import {
   DevLoginFormDemo,
   JobAccordionListDemo,
   ReportListRetryDemo,
+  ReportListSelectionDemo,
   TaskCostEditorDemo,
 } from './organismDemos';
 import {
@@ -78,6 +79,14 @@ export const entries: CatalogEntry[] = [
       { label: states.loading, render: () => <ReportList status="loading" /> },
       { label: states.errorWithRetry, render: () => fit(<ReportListRetryDemo />) },
       { label: states.empty, render: () => <ReportList status="success" reports={[]} /> },
+      {
+        label: states.withSelection,
+        render: () => fit(<ReportListSelectionDemo initialIds={[20, 19]} />),
+      },
+      {
+        label: states.selectionOverLimit,
+        render: () => fit(<ReportListSelectionDemo initialIds={[20, 19]} maxSelection={1} />),
+      },
     ],
   },
   {

@@ -5,6 +5,7 @@ export {
   useCosts,
   useEmployees,
   useJobs,
+  usePrintChangeOrders,
   useSaveCosts,
 } from './hooks';
 export {
@@ -16,9 +17,12 @@ export {
   normalizeSearch,
   type JobRow,
 } from './jobRows';
+export { MAX_PDF_BATCH, toPdfReportItem, type PdfReportItemSource } from './pdfReportItem';
 export { queryKeys } from './queryKeys';
 export {
   getChangeOrder,
+  getChangeOrderPdf,
+  getChangeOrdersPdf,
   getChangeOrderSummary,
   getChangeOrdersByJob,
   getCosts,

@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SaveCostsRequest } from '@/types';
+import type { PdfReportItem, SaveCostsRequest } from '@/types';
 import { queryKeys } from './queryKeys';
 import {
   getChangeOrder,
+  getChangeOrderPdf,
+  getChangeOrdersPdf,
   getChangeOrderSummary,
   getChangeOrdersByJob,
   getCosts,
@@ -85,5 +87,16 @@ export function useSaveCosts({ changeOrderId, jobId }: { changeOrderId: number; 
         queryClient.invalidateQueries({ queryKey: queryKeys.coSummary }),
       ]);
     },
+  });
+}
+
+/**
+ * The PDF of one or more change orders (D16): one item uses the GET that exists today, two or more
+ * the batch POST. Nothing is cached or invalidated.
+ */
+export function usePrintChangeOrders() {
+  return useMutation({
+    mutationFn: (items: PdfReportItem[]) =>
+      items.length === 1 ? getChangeOrderPdf(items[0]) : getChangeOrdersPdf(items),
   });
 }

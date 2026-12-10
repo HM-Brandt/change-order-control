@@ -7,7 +7,7 @@ import { DateText, MoneyText, PendingMark, StatusChip } from '@/components/atoms
 import { en } from '@/i18n/en';
 import { formatDate } from '@/lib/format';
 import type { ChangeOrderStatus, ReportCost } from '@/types';
-import { reportSummaryColumns } from './columns';
+import { reportSummaryColumns, reportSummaryColumnsSelectable } from './columns';
 
 export interface ReportSummaryProps {
   orderNumber: number;
@@ -25,6 +25,12 @@ export interface ReportSummaryProps {
   href: string;
   /** `'row'` by default. The frame belongs to the organism. */
   variant?: 'row' | 'card';
+  /**
+   * The selection checkbox, composed by the organism. `row`: the first cell (use
+   * `reportSummaryColumnsSelectable` for the header); `card`: top left, next to the manager.
+   * Without it nothing changes.
+   */
+  selectSlot?: ReactNode;
 }
 
 export function ReportSummary({
@@ -37,7 +43,9 @@ export function ReportSummary({
   idSlot,
   href,
   variant = 'row',
+  selectSlot,
 }: ReportSummaryProps) {
+  const selectable = selectSlot !== undefined && selectSlot !== null;
   // A real link (<a href>): reload and open in a new tab work (D5).
   const open = (
     <Button
@@ -88,7 +96,15 @@ export function ReportSummary({
           minWidth: 0,
         }}
       >
-        {manager}
+        {selectable ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+            {/* The checkbox's own padding is its touch target; this lines its box up with the text. */}
+            <Box sx={{ flexShrink: 0, ml: -1 }}>{selectSlot}</Box>
+            {manager}
+          </Box>
+        ) : (
+          manager
+        )}
         <Box sx={{ justifySelf: 'end' }}>{date}</Box>
         <Typography component="span" variant="body2">
           {`${en.list.report.orderNumber}${orderNumber}`}
@@ -109,12 +125,13 @@ export function ReportSummary({
       data-variant="row"
       sx={{
         display: 'grid',
-        gridTemplateColumns: reportSummaryColumns,
+        gridTemplateColumns: selectable ? reportSummaryColumnsSelectable : reportSummaryColumns,
         alignItems: 'center',
         gap: 2,
         minWidth: 0,
       }}
     >
+      {selectable && <Box>{selectSlot}</Box>}
       {manager}
       {date}
       <Typography component="span" variant="body2">

@@ -1,16 +1,19 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useParams } from 'react-router';
 import { LoadingIndicator } from '@/components/atoms';
 import { CenteredLayout, DetailLayout } from '@/components/layouts';
-import { StateMessage } from '@/components/molecules';
+import { ConfirmDialog, StateMessage } from '@/components/molecules';
 import { ChangeOrderHeader, SignatureList, TaskDetailsCard } from '@/components/organisms';
+import { toPdfReportItem } from '@/data';
 import { en } from '@/i18n/en';
 import { useIdCopyFeedback } from '@/pages/shared/useIdCopyFeedback';
+import { usePrintPdf } from '@/pages/shared/usePrintPdf';
 import { BackToJobsLink } from './BackToJobsLink';
 import { CostsSection } from './CostsSection';
+import { PrintButton } from './PrintButton';
 import { useChangeOrderDetail } from './useChangeOrderDetail';
 
 /** Only plain digits are an id: "abc", "1e3" or "-1" are "not found" without a request. */
@@ -41,6 +44,9 @@ export function ChangeOrderDetailPage() {
   const { id: rawId } = useParams();
   const detail = useChangeOrderDetail(parseId(rawId));
   const { onIdCopied, onIdCopyError, snackbar } = useIdCopyFeedback();
+  const { print, printing, snackbar: printSnackbar } = usePrintPdf();
+  // "Print" with unsaved costs asks first: the PDF shows the last saved version (D16).
+  const [confirmPrintOpen, setConfirmPrintOpen] = useState(false);
 
   let content: ReactNode;
   if (detail.status === 'loading') {
@@ -82,50 +88,81 @@ export function ChangeOrderDetailPage() {
     );
   } else {
     const { changeOrder: co, job, managerName, managerUnknown } = detail;
+    // Called straight from a click (Print or Print anyway), so the new tab is not blocked.
+    const printOrder = () =>
+      print([toPdfReportItem({ changeOrderId: co.id, job, managerName, managerUnknown })]);
     content = (
-      <CostsSection key={co.id} changeOrder={co}>
-        {({ costs, footer, draftAlert }) => (
-          <DetailLayout
-            back={<BackToJobsLink />}
-            header={
-              <Stack spacing={2}>
-                {draftAlert}
-                <ChangeOrderHeader
-                  changeOrderId={co.id}
-                  orderNumber={co.orderNumber}
-                  status={co.orderStatus}
-                  jobId={co.jobId}
-                  job={job}
-                  managerName={managerName}
-                  managerUnknown={managerUnknown}
-                  orderDate={co.orderDate}
-                  createdBy={co.createdBy}
-                  createdAt={co.createdAt}
-                  amount={co.amount}
-                  onIdCopied={onIdCopied}
-                  onIdCopyError={onIdCopyError}
-                />
-              </Stack>
-            }
-            sections={
-              <>
-                <DetailSection title={en.detail.tasksTitle}>
-                  {co.tasks.length === 0 ? (
-                    <StateMessage tone="empty" title={en.detail.noTasks} />
-                  ) : (
-                    co.tasks.map((task) => <TaskDetailsCard key={task.id} task={task} />)
-                  )}
-                </DetailSection>
-                {costs && <DetailSection title={en.costs.sectionTitle}>{costs}</DetailSection>}
-                <DetailSection title={en.detail.signaturesTitle}>
-                  <SignatureList signatures={co.signatures} />
-                </DetailSection>
-              </>
-            }
-            footer={footer}
-          />
-        )}
-      </CostsSection>
+      <>
+        <CostsSection key={co.id} changeOrder={co}>
+          {({ costs, footer, draftAlert, dirty }) => (
+            <DetailLayout
+              back={
+                <Stack
+                  direction="row"
+                  spacing={2}
+                  sx={{ justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <BackToJobsLink />
+                  <PrintButton
+                    label={en.print.print}
+                    ariaLabel={en.print.printLabel(co.orderNumber)}
+                    printing={printing}
+                    onClick={() => (dirty ? setConfirmPrintOpen(true) : printOrder())}
+                  />
+                </Stack>
+              }
+              header={
+                <Stack spacing={2}>
+                  {draftAlert}
+                  <ChangeOrderHeader
+                    changeOrderId={co.id}
+                    orderNumber={co.orderNumber}
+                    status={co.orderStatus}
+                    jobId={co.jobId}
+                    job={job}
+                    managerName={managerName}
+                    managerUnknown={managerUnknown}
+                    orderDate={co.orderDate}
+                    createdBy={co.createdBy}
+                    createdAt={co.createdAt}
+                    amount={co.amount}
+                    onIdCopied={onIdCopied}
+                    onIdCopyError={onIdCopyError}
+                  />
+                </Stack>
+              }
+              sections={
+                <>
+                  <DetailSection title={en.detail.tasksTitle}>
+                    {co.tasks.length === 0 ? (
+                      <StateMessage tone="empty" title={en.detail.noTasks} />
+                    ) : (
+                      co.tasks.map((task) => <TaskDetailsCard key={task.id} task={task} />)
+                    )}
+                  </DetailSection>
+                  {costs && <DetailSection title={en.costs.sectionTitle}>{costs}</DetailSection>}
+                  <DetailSection title={en.detail.signaturesTitle}>
+                    <SignatureList signatures={co.signatures} />
+                  </DetailSection>
+                </>
+              }
+              footer={footer}
+            />
+          )}
+        </CostsSection>
+        <ConfirmDialog
+          open={confirmPrintOpen}
+          title={en.print.unsavedTitle}
+          message={en.print.unsavedBody}
+          confirmLabel={en.print.unsavedConfirm}
+          cancelLabel={en.print.unsavedCancel}
+          onConfirm={() => {
+            setConfirmPrintOpen(false);
+            printOrder();
+          }}
+          onCancel={() => setConfirmPrintOpen(false)}
+        />
+      </>
     );
   }
 
@@ -133,6 +170,7 @@ export function ChangeOrderDetailPage() {
     <>
       {content}
       {snackbar}
+      {printSnackbar}
     </>
   );
 }

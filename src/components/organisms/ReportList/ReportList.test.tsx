@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ReportList, type ReportListItem } from '@/components/organisms';
+import { ReportList, type ReportListItem, type ReportListProps } from '@/components/organisms';
 import { mockMatchMedia } from '@/test/mockMatchMedia';
 import { renderWithTheme } from '@/test/renderWithTheme';
 
@@ -222,4 +223,302 @@ describe('ReportList (7.2)', () => {
       ]);
     },
   );
+});
+
+// --- 16.4: selection and "Print selected" (D16) ------------------------------------------------
+
+/** ReportList with the selection on, holding the selected ids like JobReportsSection does. */
+function SelectableList({
+  initialIds = [],
+  ...props
+}: Omit<ReportListProps, 'status' | 'selectedIds' | 'onSelectedIdsChange'> & {
+  initialIds?: number[];
+}) {
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set(initialIds));
+  return (
+    <ReportList
+      status="success"
+      reports={reports}
+      {...props}
+      selectedIds={selectedIds}
+      onSelectedIdsChange={setSelectedIds}
+    />
+  );
+}
+
+const selectAllBox = () => screen.getByRole('checkbox', { name: 'Select all reports' });
+const printSelectedButton = () => screen.getByRole('button', { name: 'Print selected' });
+const selectedCount = () => screen.getByRole('status');
+/** The row checkboxes (without "Select all"), in screen order. */
+const rowBoxes = () =>
+  screen.getAllByRole('listitem').map((item) => within(item).getByRole('checkbox'));
+const rowBoxOf = (id: number) => {
+  const item = screen
+    .getAllByRole('listitem')
+    .find((li) => within(li).getByRole('link').getAttribute('href') === `/change-orders/${id}`);
+  if (!item) throw new Error(`No report ${id}`);
+  return within(item).getByRole('checkbox');
+};
+
+/** `count` FINALIZED reports with distinct ids and dates. */
+const manyReports = (count: number): ReportListItem[] =>
+  Array.from({ length: count }, (_, index) =>
+    report(
+      100 + index,
+      `2026-0${1 + Math.floor(index / 28)}-${String((index % 28) + 1).padStart(2, '0')}`,
+    ),
+  );
+
+describe('ReportList selection (16.4, D16)', () => {
+  it.each([1280, 375])(
+    'without selection props at %i px it renders as before: no checkboxes, no count and no "Print selected"',
+    (width) => {
+      restoreMatchMedia = mockMatchMedia(width);
+      renderWithTheme(<ReportList status="success" reports={reports} />);
+
+      expect(screen.queryAllByRole('checkbox')).toEqual([]);
+      expect(screen.queryByRole('button', { name: 'Print selected' })).toBeNull();
+      expect(screen.queryByText(/selected$/)).toBeNull();
+      expect(screen.queryByTestId('report-selection-bar')).toBeNull();
+      expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    },
+  );
+
+  it('with only selectedIds (no onSelectedIdsChange) the selection stays off', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<ReportList status="success" reports={reports} selectedIds={new Set([20])} />);
+
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    expect(screen.queryByTestId('report-selection-bar')).toBeNull();
+  });
+
+  it('at 1280 px "Select all" is the first cell of the header row, and each row has its own named checkbox', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<SelectableList />);
+
+    // Header row: "Select all" first, then the same labels as before.
+    const header = screen.getByText('Status').parentElement as HTMLElement;
+    expect(header.firstElementChild).toContainElement(selectAllBox());
+    expect(within(screen.getByTestId('report-selection-bar')).queryByRole('checkbox')).toBeNull();
+
+    expect(rowBoxes().map((box) => box.getAttribute('aria-label'))).toEqual([
+      'Select change order #0 from Glen Harper, 06/06/2026',
+      'Select change order #0 from Employee #57, 06/04/2026',
+      'Select change order #0 from Glen Harper, 06/04/2026',
+      'Select change order #0 from Glen Harper, 06/02/2026',
+      'Select change order #0 from Glen Harper, 05/21/2026',
+    ]);
+    rowBoxes().forEach((box) => expect(box).not.toBeChecked());
+    expect(selectedCount()).toHaveTextContent('0 selected');
+    expect(printSelectedButton()).toBeDisabled();
+  });
+
+  it('spec "Seleccionar todos": "Select all" checks every report and the count says so', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    renderWithTheme(<SelectableList />);
+
+    await user.click(selectAllBox());
+
+    rowBoxes().forEach((box) => expect(box).toBeChecked());
+    expect(selectAllBox()).toBeChecked();
+    expect(selectAllBox()).toHaveAttribute('data-indeterminate', 'false');
+    expect(selectedCount()).toHaveTextContent('5 selected');
+    expect(printSelectedButton()).toBeEnabled();
+  });
+
+  it('a partial selection leaves "Select all" indeterminate; clicking it then selects all, and again clears', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    renderWithTheme(<SelectableList />);
+
+    await user.click(rowBoxOf(20));
+
+    expect(rowBoxOf(20)).toBeChecked();
+    expect(selectedCount()).toHaveTextContent('1 selected');
+    expect(selectAllBox()).not.toBeChecked();
+    expect(selectAllBox()).toHaveAttribute('data-indeterminate', 'true');
+
+    await user.click(selectAllBox());
+    expect(selectedCount()).toHaveTextContent('5 selected');
+    expect(selectAllBox()).toHaveAttribute('data-indeterminate', 'false');
+
+    await user.click(rowBoxOf(13));
+    expect(selectedCount()).toHaveTextContent('4 selected');
+    expect(selectAllBox()).toHaveAttribute('data-indeterminate', 'true');
+
+    await user.click(selectAllBox());
+    await user.click(selectAllBox());
+    rowBoxes().forEach((box) => expect(box).not.toBeChecked());
+    expect(selectedCount()).toHaveTextContent('0 selected');
+    expect(selectAllBox()).toHaveAttribute('data-indeterminate', 'false');
+  });
+
+  it('unchecking a row removes it from the selection', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    renderWithTheme(<SelectableList initialIds={[20, 21]} />);
+    expect(selectedCount()).toHaveTextContent('2 selected');
+
+    await user.click(rowBoxOf(21));
+
+    expect(rowBoxOf(21)).not.toBeChecked();
+    expect(rowBoxOf(20)).toBeChecked();
+    expect(selectedCount()).toHaveTextContent('1 selected');
+  });
+
+  it('onSelectedIdsChange receives a new Set with the toggled id', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    const onSelectedIdsChange = vi.fn();
+    const selected = new Set([20]);
+    renderWithTheme(
+      <ReportList
+        status="success"
+        reports={reports}
+        selectedIds={selected}
+        onSelectedIdsChange={onSelectedIdsChange}
+      />,
+    );
+
+    await user.click(rowBoxOf(13));
+
+    expect(onSelectedIdsChange).toHaveBeenCalledTimes(1);
+    const next = onSelectedIdsChange.mock.calls[0][0] as Set<number>;
+    expect(next).not.toBe(selected);
+    expect([...next].sort()).toEqual([13, 20]);
+    expect([...selected]).toEqual([20]);
+  });
+
+  it('ids in selectedIds that are not in the reports are ignored by the count and by "Print selected"', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    const onPrintSelected = vi.fn();
+    renderWithTheme(
+      <ReportList
+        status="success"
+        reports={reports}
+        selectedIds={new Set([20, 999])}
+        onSelectedIdsChange={vi.fn()}
+        onPrintSelected={onPrintSelected}
+      />,
+    );
+
+    expect(selectedCount()).toHaveTextContent('1 selected');
+    await user.click(printSelectedButton());
+
+    expect(onPrintSelected).toHaveBeenCalledWith([20]);
+  });
+
+  it('spec "Imprimir dos reportes": onPrintSelected receives the ids in the list order (date descending, then id), not the click order', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    const onPrintSelected = vi.fn();
+    renderWithTheme(<SelectableList onPrintSelected={onPrintSelected} />);
+
+    // Clicked oldest first; 20 and 22 share 06/04/2026.
+    await user.click(rowBoxOf(13));
+    await user.click(rowBoxOf(20));
+    await user.click(rowBoxOf(22));
+    await user.click(rowBoxOf(21));
+    await user.click(printSelectedButton());
+
+    expect(onPrintSelected).toHaveBeenCalledTimes(1);
+    expect(onPrintSelected).toHaveBeenCalledWith([21, 22, 20, 13]);
+  });
+
+  it('spec "Sin selección": "Print selected" is disabled with nothing selected', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<SelectableList onPrintSelected={vi.fn()} />);
+
+    expect(printSelectedButton()).toBeDisabled();
+    expect(selectedCount()).toHaveTextContent('0 selected');
+  });
+
+  it('"Print selected" is disabled while printing', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<SelectableList initialIds={[20]} printing />);
+
+    expect(printSelectedButton()).toBeDisabled();
+  });
+
+  it('spec "Más de 50 seleccionados": 51 selected disables "Print selected" and shows "Select up to 50 reports to print."', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    const many = manyReports(51);
+    const onPrintSelected = vi.fn();
+    renderWithTheme(
+      <SelectableList
+        reports={many}
+        initialIds={many.map((item) => item.id)}
+        maxSelection={50}
+        onPrintSelected={onPrintSelected}
+      />,
+    );
+
+    expect(selectedCount()).toHaveTextContent('51 selected');
+    expect(printSelectedButton()).toBeDisabled();
+    expect(screen.getByText('Select up to 50 reports to print.')).toBeInTheDocument();
+
+    // Back to 50: enabled again and the notice goes away.
+    await user.click(rowBoxOf(100));
+    expect(selectedCount()).toHaveTextContent('50 selected');
+    expect(printSelectedButton()).toBeEnabled();
+    expect(screen.queryByText('Select up to 50 reports to print.')).toBeNull();
+
+    await user.click(printSelectedButton());
+    expect(onPrintSelected.mock.calls[0][0]).toHaveLength(50);
+    // 51 full rows (each with its IdField) are slow to render in jsdom when every suite runs.
+  }, 30_000);
+
+  it('the count says "1 selected" and "N selected"', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    renderWithTheme(<SelectableList />);
+
+    await user.click(rowBoxOf(21));
+    expect(selectedCount()).toHaveTextContent(/^1 selected$/);
+    await user.click(rowBoxOf(19));
+    expect(selectedCount()).toHaveTextContent(/^2 selected$/);
+  });
+
+  it('the card variant (375 px) shows a checkbox per report and "Select all" in the selection bar', async () => {
+    restoreMatchMedia = mockMatchMedia(375);
+    const user = userEvent.setup();
+    const onPrintSelected = vi.fn();
+    const { container } = renderWithTheme(<SelectableList onPrintSelected={onPrintSelected} />);
+
+    const variants = [...container.querySelectorAll('[data-variant]')].map((node) =>
+      node.getAttribute('data-variant'),
+    );
+    expect(variants).toEqual(['card', 'card', 'card', 'card', 'card']);
+    expect(rowBoxes()).toHaveLength(5);
+    expect(rowBoxes()[0]).toHaveAttribute(
+      'aria-label',
+      'Select change order #0 from Glen Harper, 06/06/2026',
+    );
+    const bar = screen.getByTestId('report-selection-bar');
+    expect(within(bar).getByRole('checkbox', { name: 'Select all reports' })).toBeInTheDocument();
+    expect(screen.queryByText('Manager')).toBeNull();
+
+    await user.click(rowBoxOf(19));
+    await user.click(rowBoxOf(22));
+    expect(selectedCount()).toHaveTextContent('2 selected');
+    await user.click(printSelectedButton());
+    expect(onPrintSelected).toHaveBeenCalledWith([22, 19]);
+
+    await user.click(selectAllBox());
+    expect(selectedCount()).toHaveTextContent('5 selected');
+  });
+
+  it('the selection bar is inside the list frame, above the header row', () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    renderWithTheme(<SelectableList />);
+
+    const bar = screen.getByTestId('report-selection-bar');
+    const header = screen.getByText('Status').parentElement as HTMLElement;
+    expect(bar.parentElement).toBe(header.parentElement);
+    expect(bar.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Print selected' })).toBeInTheDocument();
+  });
 });

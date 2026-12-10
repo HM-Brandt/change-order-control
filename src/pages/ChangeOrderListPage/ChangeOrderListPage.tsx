@@ -8,6 +8,7 @@ import { JobAccordionList, type JobAccordionItem } from '@/components/organisms'
 import { filterJobRows, useJobRows } from '@/data';
 import { en } from '@/i18n/en';
 import { useIdCopyFeedback } from '@/pages/shared/useIdCopyFeedback';
+import { usePrintPdf } from '@/pages/shared/usePrintPdf';
 import { JobReportsSection } from './JobReportsSection';
 import { useListUrlState } from './useListUrlState';
 
@@ -15,6 +16,10 @@ export function ChangeOrderListPage() {
   const { rows, employeeName, isKnownEmployee, isLoading, isError, refetch } = useJobRows();
   const { query, setQuery, expandedJobId, toggleJob } = useListUrlState();
   const { onIdCopied, onIdCopyError, snackbar } = useIdCopyFeedback();
+  const { print, printing, snackbar: printSnackbar } = usePrintPdf();
+
+  // The job of each row, for the PDF's job number and name (D16).
+  const jobById = useMemo(() => new Map(rows.map((row) => [row.jobId, row.job])), [rows]);
 
   const filtered = useMemo(() => filterJobRows(rows, query), [rows, query]);
   const items = useMemo<JobAccordionItem[]>(
@@ -61,10 +66,13 @@ export function ChangeOrderListPage() {
         renderExpanded={(jobId) => (
           <JobReportsSection
             jobId={jobId}
+            job={jobById.get(jobId) ?? null}
             employeeName={employeeName}
             isKnownEmployee={isKnownEmployee}
             onIdCopied={onIdCopied}
             onIdCopyError={onIdCopyError}
+            onPrint={print}
+            printing={printing}
           />
         )}
       />
@@ -91,6 +99,7 @@ export function ChangeOrderListPage() {
         content={content}
       />
       {snackbar}
+      {printSnackbar}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Box from '@mui/material/Box';
+import Checkbox from '@mui/material/Checkbox';
 import Stack from '@mui/material/Stack';
 import {
   ActionAlert,
@@ -69,6 +70,15 @@ const lineErrors = {
 };
 
 const idSlot = (value: number) => <IdField value={value} />;
+
+const selectSlot = (checked: boolean, size: 'small' | 'medium') => (
+  <Checkbox
+    size={size}
+    checked={checked}
+    onChange={noop}
+    slotProps={{ input: { 'aria-label': dummy.selectLabel } }}
+  />
+);
 
 export const entries: CatalogEntry[] = [
   {
@@ -393,6 +403,39 @@ export const entries: CatalogEntry[] = [
               idSlot={idSlot(dummy.idB)}
               href={dummy.href}
               variant="card"
+            />,
+          ),
+      },
+      {
+        label: states.rowSelectable,
+        render: () =>
+          row(
+            <ReportSummary
+              orderNumber={2}
+              orderDate={dummy.orderDate}
+              managerName={dummy.managerName}
+              status="FINALIZED"
+              cost={{ state: 'pending' }}
+              idSlot={idSlot(dummy.idA)}
+              href={dummy.href}
+              selectSlot={selectSlot(true, 'small')}
+            />,
+          ),
+      },
+      {
+        label: states.cardSelectable,
+        render: () =>
+          card(
+            <ReportSummary
+              orderNumber={2}
+              orderDate={dummy.orderDate}
+              managerName={dummy.managerName}
+              status="FINALIZED"
+              cost={{ state: 'pending' }}
+              idSlot={idSlot(dummy.idA)}
+              href={dummy.href}
+              variant="card"
+              selectSlot={selectSlot(false, 'medium')}
             />,
           ),
       },

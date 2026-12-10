@@ -14,4 +14,15 @@ export {
   errorResponse,
   loadFixtureOrder,
 } from './handlers/fixtureApi';
+export { buildFakePdf } from './fakePdf';
+export { validationErrorResponse, type ValidationError } from './handlers/errorResponse';
+export {
+  createPdfBatchHandler,
+  createPdfHandler,
+  createReportHandlers,
+  pdfBatchUrl,
+  pdfUrl,
+  reportUrls,
+  type ReportHandlersOptions,
+} from './handlers/reports';
 export { validateCosts, type CostsValidationError } from './validateCosts';

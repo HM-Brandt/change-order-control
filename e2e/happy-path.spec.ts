@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Download, type Page } from '@playwright/test';
 import { mockCredentials } from '../src/mocks/fixtures/auth';
 import { watchConsole } from './console';
 
@@ -9,7 +9,44 @@ import { watchConsole } from './console';
 // Fixtures: job 7 is "Riverside Warehouse" (#2408) with 15 FINALIZED orders without costs;
 // Change Order 20 (Glen Harper, 06/04/2026) is FINALIZED, amount 0, with tasks 19 and 21.
 
-test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save, see the totals and its cost in the list, and sign out', async ({
+/** The bytes behind a blob: URL of the app, read from the page that created it (one char per byte). */
+async function pdfOf(page: Page, blobUrl: string): Promise<string> {
+  return page.evaluate(async (url) => {
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    let text = '';
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return text;
+  }, blobUrl);
+}
+
+/**
+ * Runs `click`, waits for the new tab it opens (D16: `window.open` in the click) and returns that
+ * tab and the URL it was sent to. Headless Chromium has no PDF viewer, so going to the PDF's
+ * blob: URL turns into a download of that URL; a browser with a viewer commits the navigation.
+ * Either way the tab went to the blob: URL.
+ */
+async function openedPdfTab(page: Page, click: () => Promise<void>) {
+  const opened = new Promise<{ tab: Page; download: Promise<Download> }>((resolve) => {
+    // Listening in the 'page' event itself: the download cannot start before it.
+    page.context().once('page', (tab) => resolve({ tab, download: tab.waitForEvent('download') }));
+  });
+  await click();
+  const { tab, download } = await opened;
+  const never = new Promise<string>(() => {});
+  const url = await Promise.race([
+    download.then((file) => file.url()),
+    tab.waitForURL(/^blob:/, { waitUntil: 'commit' }).then(
+      () => tab.url(),
+      () => never,
+    ),
+  ]);
+  return { tab, url };
+}
+
+/** Page objects of a PDF (`/Type /Pages` also contains "/Type /Page"). */
+const pageCount = (pdf: string) => (pdf.match(/\/Type \/Page\b/g) ?? []).length;
+
+test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save, print it, see the totals and its cost in the list, print two reports, and sign out', async ({
   page,
 }) => {
   const watched = watchConsole(page);
@@ -111,6 +148,21 @@ test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save,
       .getByRole('textbox', { name: 'Rate' }),
   ).toHaveValue('117.00');
 
+  // 5b. 16.3 (D16): "Print" (nothing unsaved, so it does not ask) opens a new tab in the click,
+  // which then goes to the PDF's blob: URL. The mock API answers the GET with a one-page PDF.
+  const detail = await openedPdfTab(page, () =>
+    page.getByRole('button', { name: 'Print change order #0' }).click(),
+  );
+  expect(detail.url).toMatch(/^blob:http:\/\/localhost:5174\//);
+  const detailPdf = await pdfOf(page, detail.url);
+  expect(detailPdf.startsWith('%PDF-')).toBe(true);
+  expect(pageCount(detailPdf)).toBe(1);
+  expect(detailPdf).toContain('(Change order #20) Tj');
+  expect(detailPdf).toContain('(Prepared by Glen Harper) Tj');
+  await detail.tab.close();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
   // 6. Back to the list (no reload): job 2408 has one pending cost less, it is still expanded
   // and the "Cost" column of Change Order 20 shows the saved amount instead of "Pending" (13.3).
   await page.getByRole('link', { name: 'Back to jobs' }).click();
@@ -125,6 +177,31 @@ test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save,
   expect(await page.evaluate(() => (window as { __e2eNoReload?: boolean }).__e2eNoReload)).toBe(
     true,
   );
+
+  // 6b. 16.4 (D16): select two reports of job 2408 and "Print selected" opens another tab with
+  // one PDF of both, in the list's order (Change Order 21 of 06/06/2026 before 20 of 06/04/2026).
+  await page
+    .getByRole('checkbox', { name: 'Select change order #0 from Glen Harper, 06/04/2026' })
+    .check();
+  await page
+    .getByRole('checkbox', { name: 'Select change order #0 from Indy Vaughn, 06/06/2026' })
+    .check();
+  const selectionBar = page.getByTestId('report-selection-bar');
+  await expect(selectionBar.getByRole('status')).toHaveText('2 selected');
+  const list = await openedPdfTab(page, () =>
+    selectionBar.getByRole('button', { name: 'Print selected' }).click(),
+  );
+  expect(list.url).toMatch(/^blob:http:\/\/localhost:5174\//);
+  expect(list.url).not.toBe(detail.url);
+  const listPdf = await pdfOf(page, list.url);
+  expect(pageCount(listPdf)).toBe(2);
+  expect([...listPdf.matchAll(/\(Change order #(\d+)\) Tj/g)].map((match) => match[1])).toEqual([
+    '21',
+    '20',
+  ]);
+  await list.tab.close();
+  await expect(selectionBar.getByRole('status')).toHaveText('2 selected');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 
   // 7. "Sign out" (nothing unsaved, so it does not ask): both tokens are removed and the dev
   // sign-in comes back without the "session expired" notice (14.3).

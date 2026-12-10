@@ -5,6 +5,7 @@ import {
   IdField,
   ReportSummary,
   reportSummaryColumns,
+  reportSummaryColumnsSelectable,
   type ReportSummaryProps,
 } from '@/components/molecules';
 import { renderWithTheme } from '@/test/renderWithTheme';
@@ -286,5 +287,60 @@ describe('ReportSummary cost (13.2), placement', () => {
     const at = cells.indexOf(label);
     expect(cells[at - 1]).toHaveTextContent(/^Finalized$/);
     expect(cells[at + 2]).toHaveTextContent(/^ID slot$/);
+  });
+});
+
+// 16.4 (D16): the selection checkbox of ReportList goes in `selectSlot`.
+const selectBox = <input type="checkbox" aria-label="Select change order #2 from Daniel Ortega" />;
+
+describe('ReportSummary selectSlot (16.4)', () => {
+  it('row: without selectSlot nothing changes (7 cells, the same columns)', () => {
+    const { container } = renderReport({ variant: 'row', idSlot: <span>ID slot</span> });
+
+    const cells = rowCells(container);
+    expect(cells).toHaveLength(7);
+    expect(cells[0]).toHaveTextContent(/^Daniel Ortega$/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('row: selectSlot is the first cell, before the manager', () => {
+    const { container } = renderReport({
+      variant: 'row',
+      idSlot: <span>ID slot</span>,
+      selectSlot: selectBox,
+    });
+
+    const cells = rowCells(container);
+    expect(cells).toHaveLength(8);
+    expect(cells[0]).toContainElement(
+      screen.getByRole('checkbox', { name: 'Select change order #2 from Daniel Ortega' }),
+    );
+    expect(cells[1]).toHaveTextContent(/^Daniel Ortega$/);
+    expect(cells[6]).toHaveTextContent(/^ID slot$/);
+  });
+
+  it('card: selectSlot is at the top left, next to the manager', () => {
+    const { container } = renderReport({ variant: 'card', selectSlot: selectBox });
+
+    const card = container.querySelector<HTMLElement>('[data-variant="card"]');
+    const firstCell = card?.firstElementChild as HTMLElement;
+    expect(firstCell).toContainElement(
+      screen.getByRole('checkbox', { name: 'Select change order #2 from Daniel Ortega' }),
+    );
+    expect(firstCell).toHaveTextContent(/^Daniel Ortega$/);
+    // The date is still the second cell of the card.
+    expect(firstCell.nextElementSibling).toHaveTextContent(/^06\/04\/2026$/);
+  });
+
+  it('card: without selectSlot the manager is the first cell, as before', () => {
+    const { container } = renderReport({ variant: 'card' });
+
+    const card = container.querySelector<HTMLElement>('[data-variant="card"]');
+    expect(card?.firstElementChild).toHaveTextContent(/^Daniel Ortega$/);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('exports the selectable columns: a leading auto column plus the row columns', () => {
+    expect(reportSummaryColumnsSelectable).toBe(`auto ${reportSummaryColumns}`);
   });
 });

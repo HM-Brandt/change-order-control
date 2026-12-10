@@ -7,6 +7,7 @@ interface ImportMetaEnv {
   readonly VITE_BASE_PATH: string;
   readonly VITE_MOCK_COSTS: string;
   readonly VITE_MOCK_API: string;
+  readonly VITE_MOCK_PDF_BATCH: string;
 }
 
 interface ImportMeta {

@@ -8,6 +8,8 @@ import { employees } from '@/mocks/fixtures/employees';
 import { jobs } from '@/mocks/fixtures/jobs';
 import {
   getChangeOrder,
+  getChangeOrderPdf,
+  getChangeOrdersPdf,
   getChangeOrderSummary,
   getChangeOrdersByJob,
   getCosts,
@@ -148,5 +150,110 @@ describe('repositories (4.1, D4)', () => {
     await expect(saveCosts(20, saveChangeOrder20Costs)).resolves.toEqual(changeOrder20Costs);
     expect(seen).toEqual(['PUT /api/v2/job-management/change-order/20/costs']);
     expect(bodies).toEqual([saveChangeOrder20Costs]);
+  });
+});
+
+describe('PDF repositories (16.1, D16)', () => {
+  const REPORTS = '*/api/v2/job-management/reports/change-orders';
+  const pdfBody = () => new TextEncoder().encode('%PDF-1.4\n%%EOF').buffer;
+
+  it('getChangeOrderPdf calls GET /reports/change-orders/{id}/pdf with the job and manager as query params and resolves a PDF Blob', async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get(`${REPORTS}/:id/pdf`, ({ request }) => {
+        const url = new URL(request.url);
+        seen.push(`${request.method} ${url.pathname}?${url.searchParams.toString()}`);
+        return HttpResponse.arrayBuffer(pdfBody(), {
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }),
+    );
+
+    const blob = await getChangeOrderPdf({
+      changeOrderId: 20,
+      jobNumber: '2408',
+      jobName: 'Riverside Warehouse',
+      employeeName: 'Glen Harper',
+    });
+
+    expect(seen).toEqual([
+      'GET /api/v2/job-management/reports/change-orders/20/pdf?jobNumber=2408&jobName=Riverside+Warehouse&employeeName=Glen+Harper',
+    ]);
+    expect(blob.type).toBe('application/pdf');
+    expect(await blob.text()).toBe('%PDF-1.4\n%%EOF');
+  });
+
+  it('getChangeOrderPdf sends no query param for the fields it lacks', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${REPORTS}/:id/pdf`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.arrayBuffer(pdfBody(), {
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }),
+    );
+
+    await getChangeOrderPdf({ changeOrderId: 7, employeeName: 'Harley Stone' });
+    await getChangeOrderPdf({ changeOrderId: 7 });
+
+    expect(queries).toEqual(['?employeeName=Harley+Stone', '']);
+  });
+
+  it('a PDF answered with another content type still resolves a Blob of type application/pdf', async () => {
+    server.use(
+      http.get(`${REPORTS}/:id/pdf`, () =>
+        HttpResponse.arrayBuffer(pdfBody(), {
+          headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+      ),
+    );
+
+    const blob = await getChangeOrderPdf({ changeOrderId: 20 });
+
+    expect(blob.type).toBe('application/pdf');
+    expect(await blob.text()).toBe('%PDF-1.4\n%%EOF');
+  });
+
+  it('getChangeOrderPdf with a missing order rejects with ApiError 404 and the server message', async () => {
+    server.use(
+      http.get(`${REPORTS}/:id/pdf`, () =>
+        HttpResponse.json(
+          { message: 'Change order not found with id: 999', status: 404, timestamp: 'x' },
+          { status: 404 },
+        ),
+      ),
+    );
+
+    const error = await getChangeOrderPdf({ changeOrderId: 999 }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(404);
+    expect((error as ApiError).message).toBe('Change order not found with id: 999');
+  });
+
+  it('getChangeOrdersPdf sends POST /reports/change-orders/pdf with the bare array of items (D16) and resolves a PDF Blob', async () => {
+    const seen: string[] = [];
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`${REPORTS}/pdf`, async ({ request }) => {
+        seen.push(`${request.method} ${new URL(request.url).pathname}`);
+        bodies.push(await request.json());
+        return HttpResponse.arrayBuffer(pdfBody(), {
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }),
+    );
+    const items = [
+      { changeOrderId: 21, jobNumber: '2408', jobName: 'Riverside Warehouse' },
+      { changeOrderId: 20, jobNumber: '2408', jobName: 'Riverside Warehouse' },
+    ];
+
+    const blob = await getChangeOrdersPdf(items);
+
+    expect(seen).toEqual(['POST /api/v2/job-management/reports/change-orders/pdf']);
+    expect(bodies).toEqual([items]);
+    expect(Array.isArray(bodies[0])).toBe(true);
+    expect(blob.type).toBe('application/pdf');
   });
 });
