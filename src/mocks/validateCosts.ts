@@ -66,7 +66,53 @@ function validateLine(line: unknown, path: string): CostsValidationError[] {
   return errors;
 }
 
-/** Shape of the `PUT .../costs` body plus the line rules of the costing spec (D7). */
+const ADJUSTMENT_LABEL_MAX = 50;
+
+/** `adjustmentPercent` and `adjustmentLabel` of the body (D7): a missing percent counts as 0. */
+function validateAdjustment(body: Record<string, unknown>): CostsValidationError[] {
+  const errors: CostsValidationError[] = [];
+  let percent: Big | null = new Big(0);
+  if (body.adjustmentPercent !== undefined) {
+    percent = toNumberBig(body.adjustmentPercent);
+    if (percent === null) {
+      errors.push({ path: 'adjustmentPercent', message: 'Adjustment percent must be a number' });
+    } else if (percent.lt(0) || percent.gt(100)) {
+      errors.push({
+        path: 'adjustmentPercent',
+        message: 'Adjustment percent must be between 0 and 100',
+      });
+      percent = null;
+    } else if (!percent.eq(percent.round(2, Big.roundDown))) {
+      errors.push({
+        path: 'adjustmentPercent',
+        message: 'Adjustment percent must have at most 2 decimals',
+      });
+      percent = null;
+    }
+  }
+
+  const label = body.adjustmentLabel;
+  if (label !== undefined && label !== null && typeof label !== 'string') {
+    errors.push({ path: 'adjustmentLabel', message: 'Adjustment label must be text or null' });
+  } else if (typeof label === 'string' && label.length > ADJUSTMENT_LABEL_MAX) {
+    errors.push({
+      path: 'adjustmentLabel',
+      message: `Adjustment label can have at most ${ADJUSTMENT_LABEL_MAX} characters`,
+    });
+  } else if (
+    percent !== null &&
+    percent.gt(0) &&
+    (typeof label !== 'string' || label.trim() === '')
+  ) {
+    errors.push({
+      path: 'adjustmentLabel',
+      message: 'Adjustment label is required when the percent is greater than 0',
+    });
+  }
+  return errors;
+}
+
+/** Shape of the `PUT .../costs` body plus the line and adjustment rules of the costing spec (D7). */
 export function validateCosts(
   order: ChangeOrderResponseDTO,
   body: unknown,
@@ -79,7 +125,7 @@ export function validateCosts(
   const seenTaskIds = new Set<number>();
   // Line ids are unique across the whole body, not per task (D7).
   const seenLineIds = new Set<number>();
-  const errors: CostsValidationError[] = [];
+  const errors: CostsValidationError[] = validateAdjustment(body);
 
   body.tasks.forEach((task: unknown, taskIndex) => {
     const path = `tasks[${taskIndex}]`;

@@ -182,6 +182,25 @@ describe('ChangeOrderListPage: the "Cost" column (13.3)', () => {
     expect(screen.getAllByText('Pending')).toHaveLength(14);
   });
 
+  it('17.2: Change Order 20 saved with 5 % "Taxes" shows the amount with the adjustment ($2,921.10), not the subtotal', async () => {
+    seedCosts(store, changeOrder20, {
+      ...changeOrder20Costs,
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+    });
+    restoreMatchMedia = mockMatchMedia(1280);
+    const { user } = renderApp('/');
+    await jobsRegion();
+    expect(screen.getByText('14 pending costs')).toBeInTheDocument();
+
+    await expandJob2408(user);
+
+    const item20 = changeOrder20Item();
+    expect(within(item20).getByText('$2,921.10')).toBeInTheDocument();
+    expect(within(item20).queryByText('$2,782.00')).toBeNull();
+    expect(within(item20).queryByText('Pending')).toBeNull();
+  });
+
   it('at 375 px the report card carries a "Cost" row with "Pending" for Change Order 20', async () => {
     restoreMatchMedia = mockMatchMedia(375);
     const { user } = renderApp('/');

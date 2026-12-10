@@ -1,6 +1,15 @@
 import Big from 'big.js';
 import { describe, expect, it } from 'vitest';
-import { formatUSD, lineTotal, sumTotals, toBig, type MoneyInput } from '@/lib/money';
+import {
+  adjustmentAmount,
+  formatUSD,
+  lineTotal,
+  orderTotals,
+  parseAdjustmentPercent,
+  sumTotals,
+  toBig,
+  type MoneyInput,
+} from '@/lib/money';
 
 describe('spec change-order-costing: line total and order total', () => {
   it('Línea con horas: 1 × 6 × 117.00 → $702.00', () => {
@@ -151,5 +160,134 @@ describe('formatUSD', () => {
     expect(formatUSD(new Big('1234567.891'))).toBe('$1,234,567.89');
     expect(formatUSD(2782)).toBe('$2,782.00');
     expect(formatUSD('0.005')).toBe('$0.01');
+  });
+});
+
+describe('parseAdjustmentPercent (17.1)', () => {
+  it.each<[MoneyInput, string]>([
+    ['0', '0'],
+    ['100', '100'],
+    ['8.25', '8.25'],
+    ['5', '5'],
+    [' 5 ', '5'],
+    [5, '5'],
+    [8.25, '8.25'],
+  ])('%j is a valid percentage: %s', (input, expected) => {
+    const result = parseAdjustmentPercent(input);
+    expect(result).toBeInstanceOf(Big);
+    expect(result?.toString()).toBe(expected);
+  });
+
+  it.each<[string, MoneyInput]>([
+    ['blank', ''],
+    ['blank with spaces', '   '],
+    ['null', null],
+    ['undefined', undefined],
+    ['text', 'abc'],
+    ['negative', '-1'],
+    ['above 100', '100.01'],
+    ['101', '101'],
+    ['3 decimals', '5.125'],
+    ['NaN', NaN],
+  ])('%s → null', (_label, input) => {
+    expect(() => parseAdjustmentPercent(input)).not.toThrow();
+    expect(parseAdjustmentPercent(input)).toBeNull();
+  });
+});
+
+describe('adjustmentAmount (17.1, spec "Ajuste porcentual de la orden")', () => {
+  it('Con ajuste: $2,782.00 × 5 % → $139.10', () => {
+    const amount = adjustmentAmount('2782.00', '5');
+    expect(amount.toFixed(2)).toBe('139.10');
+    expect(formatUSD(amount)).toBe('$139.10');
+  });
+
+  it('Redondeo del ajuste: $149.99 × 8.25 % = 12.374175 → $12.37', () => {
+    const amount = adjustmentAmount('149.99', '8.25');
+    expect(amount.toFixed(2)).toBe('12.37');
+    expect(formatUSD(amount)).toBe('$12.37');
+  });
+
+  it('half-up: $10.10 × 5 % = 0.505 → $0.51', () => {
+    expect(adjustmentAmount('10.10', '5').toFixed(2)).toBe('0.51');
+  });
+
+  it('accepts numbers and Big as well as strings', () => {
+    expect(adjustmentAmount(2782, 5).toFixed(2)).toBe('139.10');
+    expect(adjustmentAmount(new Big('2782'), new Big('5')).toFixed(2)).toBe('139.10');
+  });
+
+  it('100 % doubles nothing: the adjustment equals the subtotal', () => {
+    expect(adjustmentAmount('2782.00', '100').toFixed(2)).toBe('2782.00');
+  });
+
+  it.each<[string, MoneyInput]>([
+    ['blank', ''],
+    ['null', null],
+    ['undefined', undefined],
+    ['0', '0'],
+    ['text', 'abc'],
+    ['negative', '-1'],
+    ['above 100', '100.01'],
+    ['101', '101'],
+    ['3 decimals', '5.125'],
+  ])('a %s percentage gives 0', (_label, percent) => {
+    const amount = adjustmentAmount('2782.00', percent);
+    expect(amount).toBeInstanceOf(Big);
+    expect(amount.eq(0)).toBe(true);
+  });
+
+  it('an invalid subtotal gives 0', () => {
+    expect(adjustmentAmount('abc', '5').eq(0)).toBe(true);
+    expect(adjustmentAmount(null, '5').eq(0)).toBe(true);
+  });
+
+  it('does not change Big.DP or Big.RM (D9)', () => {
+    const { DP, RM } = Big;
+    adjustmentAmount('149.99', '8.25');
+    orderTotals({ subtotal: '149.99', percent: '8.25' });
+    expect(Big.DP).toBe(DP);
+    expect(Big.RM).toBe(RM);
+  });
+});
+
+describe('orderTotals (17.1, spec "Subtotales y total de la orden")', () => {
+  it('Con ajuste: subtotal $2,782.00, 5 % → adjustment $139.10, total $2,921.10', () => {
+    const totals = orderTotals({ subtotal: '2782.00', percent: '5' });
+    expect(formatUSD(totals.subtotal)).toBe('$2,782.00');
+    expect(formatUSD(totals.adjustment)).toBe('$139.10');
+    expect(formatUSD(totals.total)).toBe('$2,921.10');
+  });
+
+  it('Sin ajuste: a blank percentage gives adjustment 0 and total = subtotal', () => {
+    const totals = orderTotals({ subtotal: '2782.00', percent: '' });
+    expect(totals.adjustment.eq(0)).toBe(true);
+    expect(totals.total.toFixed(2)).toBe('2782.00');
+  });
+
+  it.each(['101', '-1', '5.125', 'abc'])(
+    'an invalid percentage (%s) gives adjustment 0 and total = subtotal',
+    (percent) => {
+      const totals = orderTotals({ subtotal: '1722.00', percent });
+      expect(totals.adjustment.eq(0)).toBe(true);
+      expect(totals.total.toFixed(2)).toBe('1722.00');
+    },
+  );
+
+  it('task 19 with 1×6×117 and 2×6×85 ($1,722.00) and 5 % → $86.10, total $1,808.10', () => {
+    const subtotal = sumTotals([
+      lineTotal({ quantity: '1', hours: '6', rate: '117' }),
+      lineTotal({ quantity: '2', hours: '6', rate: '85' }),
+    ]);
+    const totals = orderTotals({ subtotal, percent: '5' });
+    expect(formatUSD(totals.subtotal)).toBe('$1,722.00');
+    expect(formatUSD(totals.adjustment)).toBe('$86.10');
+    expect(formatUSD(totals.total)).toBe('$1,808.10');
+  });
+
+  it('an invalid subtotal counts as 0', () => {
+    const totals = orderTotals({ subtotal: 'abc', percent: '5' });
+    expect(totals.subtotal.eq(0)).toBe(true);
+    expect(totals.total.eq(0)).toBe(true);
   });
 });

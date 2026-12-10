@@ -1,6 +1,7 @@
 export { AppHeader, type AppHeaderProps } from './AppHeader';
 export { ChangeOrderHeader, type ChangeOrderHeaderProps } from './ChangeOrderHeader';
 export { CostActionsBar, type CostActionsBarProps } from './CostActionsBar';
+export { CostAdjustmentEditor, type CostAdjustmentEditorProps } from './CostAdjustmentEditor';
 // DevLoginForm is dev-only and is not re-exported here, so it never reaches the production
 // bundle: import it by its own path, `@/components/organisms/DevLoginForm`.
 export {

@@ -107,8 +107,47 @@ for (const width of [375, 768, 1280]) {
     // (The state captions of the catalog say "Pending" too; the atom's label is a span.)
     await expect(page.locator('#atoms span:text-is("Pending")')).toBeVisible();
     await expect(page.locator('#molecules').getByText('$1,250.00').first()).toBeVisible();
+    // 17.3: the three states of CostAdjustmentEditor ("Order summary") are on the page.
+    await expect(
+      page.locator('#organisms').getByRole('region', { name: 'Order summary' }),
+    ).toHaveCount(3);
+    await expect(page.locator('#organisms').getByText('Taxes (5%)', { exact: true })).toHaveCount(
+      2,
+    );
 
     await expectNoHorizontalScroll(page);
+  });
+
+  // 17.3: the detail page with the "Order summary" filled in (a line and a 5 % "Taxes"
+  // adjustment) has no horizontal scroll on a phone, a tablet nor a desktop.
+  test(`the detail page with an adjustment has no horizontal scroll at ${width} px`, async ({
+    page,
+  }) => {
+    const watched = watchConsole(page);
+    await page.addInitScript(() => localStorage.setItem('auth_token', 'e2e'));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/change-orders/20');
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Riverside Warehouse' }),
+    ).toBeVisible();
+    await expect(page.getByRole('progressbar', { name: 'Loading costs…' })).toHaveCount(0);
+
+    const task19 = page.locator('[data-task-id="19"]');
+    await task19.getByRole('button', { name: 'Add line' }).click();
+    const line = task19.getByRole('group', { name: 'Line 1' });
+    await line.getByRole('combobox', { name: 'Category' }).selectOption('FOREMAN');
+    await line.getByRole('textbox', { name: 'Quantity' }).fill('1');
+    await line.getByRole('textbox', { name: 'Hours' }).fill('6');
+    await line.getByRole('textbox', { name: 'Rate' }).fill('117');
+    const summary = page.getByRole('region', { name: 'Order summary' });
+    await summary.getByRole('textbox', { name: 'Adjustment name' }).fill('Taxes');
+    await summary.getByRole('textbox', { name: 'Percentage' }).fill('5');
+    await expect(summary.getByText('Taxes (5%)', { exact: true })).toBeVisible();
+    await summary.scrollIntoViewIfNeeded();
+
+    await expectNoHorizontalScroll(page);
+    expect(watched.mswErrors()).toEqual([]);
+    expect(watched.pageErrors).toEqual([]);
   });
 
   // 14.2: the BrandLogo atom, the UserMenu molecule and the AppHeader organism of the catalog.

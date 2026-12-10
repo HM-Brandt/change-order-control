@@ -110,6 +110,30 @@ describe('DecimalInput (5.2, D9, D10)', () => {
     expect(screen.getByLabelText('Rate')).toHaveValue('117.50');
   });
 
+  it('17.3: shows the end adornment ("%") after the input, and no "$"', () => {
+    const { container } = renderWithTheme(
+      <DecimalInput label="Percentage" value="5" onChange={() => {}} endAdornment="%" />,
+    );
+
+    const adornment = screen.getByText('%');
+    expect(adornment.closest('.MuiInputAdornment-positionEnd')).not.toBeNull();
+    expect(container.querySelector('.MuiInputAdornment-positionStart')).toBeNull();
+    const input = screen.getByRole('textbox', { name: 'Percentage' });
+    expect(input).toHaveValue('5');
+    // The adornment comes after the input in the field.
+    expect(
+      input.compareDocumentPosition(adornment) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('without adornments renders none (endAdornment is optional and additive)', () => {
+    const { container } = renderWithTheme(
+      <DecimalInput label="Rate" value="" onChange={() => {}} />,
+    );
+
+    expect(container.querySelector('.MuiInputAdornment-root')).toBeNull();
+  });
+
   it('with hideLabel has no visible label and keeps the accessible name', () => {
     const { container } = renderWithTheme(
       <DecimalInput label="Rate" hideLabel value="" onChange={() => {}} />,

@@ -66,6 +66,42 @@ describe('README "Costs API" section (4.4, D7)', () => {
     expect(section).toContain('`3082.00`');
   });
 
+  it('17.2: the adjustment example (5 % "Taxes": 2782.00, 139.10 and 2921.10) is what the mock calculates', () => {
+    const saved = createCostsStore().save(changeOrder20, {
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+      tasks: changeOrder20Costs.tasks.map((task) => ({
+        taskId: task.taskId,
+        lines: task.lines.map(({ id, category, description, quantity, hours, rate }) => ({
+          id,
+          category,
+          description,
+          quantity,
+          hours,
+          rate,
+        })),
+      })),
+    });
+
+    expect(toBig(saved.subtotal)?.toFixed(2)).toBe('2782.00');
+    expect(toBig(saved.adjustmentAmount)?.toFixed(2)).toBe('139.10');
+    expect(toBig(saved.amount)?.toFixed(2)).toBe('2921.10');
+    expect(section).toContain('`"adjustmentPercent": 5`');
+    expect(section).toContain('`"adjustmentLabel": "Taxes"`');
+    expect(section).toContain('`"subtotal": 2782.00`');
+    expect(section).toContain('`"adjustmentAmount": 139.10`');
+    expect(section).toContain('`"amount": 2921.10`');
+  });
+
+  it('17.2: documents the adjustment rules (0 to 100, 2 decimals, 50 characters, label required above 0)', () => {
+    expect(section).toContain('adjustmentAmount = round(subtotal × adjustmentPercent / 100, 2)');
+    expect(section).toContain('amount = subtotal + adjustmentAmount');
+    expect(section).toMatch(
+      /`adjustmentPercent` is a\s+number from `0` to `100` with at most 2 decimals/,
+    );
+    expect(section).toMatch(/50 characters/);
+  });
+
   it('lists the 7 cost categories of the types', () => {
     const categoriesLine = section
       .split('\n')

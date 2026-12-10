@@ -46,7 +46,7 @@ async function openedPdfTab(page: Page, click: () => Promise<void>) {
 /** Page objects of a PDF (`/Type /Pages` also contains "/Type /Page"). */
 const pageCount = (pdf: string) => (pdf.match(/\/Type \/Page\b/g) ?? []).length;
 
-test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save, print it, see the totals and its cost in the list, print two reports, and sign out', async ({
+test('dev sign-in, filter, expand, open a FINALIZED order, capture a line and a 5% Taxes adjustment, save, print it, see the totals and its cost in the list, print two reports, and sign out', async ({
   page,
 }) => {
   const watched = watchConsole(page);
@@ -128,16 +128,37 @@ test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save,
   );
   await expect(page.getByText('Unsaved changes')).toBeVisible();
 
-  // 5. Save: "Costs saved", the order total is $702.00 and Save is disabled again.
+  // 4b. 17.3: in the "Order summary", a "Taxes" adjustment of 5 % over the $702.00 subtotal:
+  // "Taxes (5%)" $35.10 and an order total of $737.10, also in the footer.
+  const summary = costs.getByRole('region', { name: 'Order summary' });
+  await expect(summary).toBeVisible();
+  await summary.getByRole('textbox', { name: 'Adjustment name' }).fill('Taxes');
+  await summary.getByRole('textbox', { name: 'Percentage' }).fill('5');
+  const summaryRow = (label: string) => summary.getByText(label, { exact: true }).locator('..');
+  await expect(summaryRow('Subtotal')).toHaveText(/^Subtotal\s*\$702\.00$/);
+  await expect(summaryRow('Taxes (5%)')).toHaveText(/^Taxes \(5%\)\s*\$35\.10$/);
+  await expect(summaryRow('Order total')).toHaveText(/^Order total\s*\$737\.10$/);
+  await expect(footer.getByText('Order total', { exact: true }).locator('..')).toHaveText(
+    /^Order total\s*\$737\.10$/,
+  );
+
+  // 5. Save: "Costs saved", the order total is $737.10 (subtotal + adjustment) and Save is
+  // disabled again.
   const save = page.getByRole('button', { name: 'Save costs' });
   await expect(save).toBeEnabled();
   await save.click();
 
   await expect(page.getByText('Costs saved')).toBeVisible();
-  await expect(headerTotal).toHaveText('$702.00');
+  await expect(headerTotal).toHaveText('$737.10');
   await expect(footer.getByText('Order total', { exact: true }).locator('..')).toHaveText(
-    /^Order total\s*\$702\.00$/,
+    /^Order total\s*\$737\.10$/,
   );
+  // The saved breakdown comes back from the server.
+  await expect(summary.getByRole('textbox', { name: 'Adjustment name' })).toHaveValue('Taxes');
+  await expect(summary.getByRole('textbox', { name: 'Percentage' })).toHaveValue('5');
+  await expect(summaryRow('Subtotal')).toHaveText(/^Subtotal\s*\$702\.00$/);
+  await expect(summaryRow('Taxes (5%)')).toHaveText(/^Taxes \(5%\)\s*\$35\.10$/);
+  await expect(summaryRow('Order total')).toHaveText(/^Order total\s*\$737\.10$/);
   await expect(save).toBeDisabled();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   // The form holds what the server returned.
@@ -164,7 +185,8 @@ test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save,
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   // 6. Back to the list (no reload): job 2408 has one pending cost less, it is still expanded
-  // and the "Cost" column of Change Order 20 shows the saved amount instead of "Pending" (13.3).
+  // and the "Cost" column of Change Order 20 shows the saved amount, with the adjustment, instead
+  // of "Pending" (13.3, 17.2).
   await page.getByRole('link', { name: 'Back to jobs' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Change orders by job' })).toBeVisible();
   const jobAgain = page
@@ -172,7 +194,7 @@ test('dev sign-in, filter, expand, open a FINALIZED order, capture a line, save,
     .getByRole('button', { name: /Riverside Warehouse/ });
   await expect(jobAgain).toContainText('14 pending costs');
   await expect(jobAgain).toHaveAttribute('aria-expanded', 'true');
-  await expect(changeOrder20Row.getByText('$702.00', { exact: true })).toBeVisible();
+  await expect(changeOrder20Row.getByText('$737.10', { exact: true })).toBeVisible();
   await expect(changeOrder20Row.getByText('Pending', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as { __e2eNoReload?: boolean }).__e2eNoReload)).toBe(
     true,

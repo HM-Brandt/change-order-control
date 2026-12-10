@@ -57,18 +57,58 @@ export const costLineSchema = costLineShape.superRefine((line, ctx) => {
   }
 });
 
-export const costFormSchema = z.object({
+const ADJUSTMENT_LABEL_MAX = 50;
+
+const costFormShape = z.object({
   tasks: z.array(z.object({ taskId: z.number().int(), lines: z.array(costLineSchema) })),
+  adjustmentPercent: z.string(),
+  adjustmentLabel: z.string(),
 });
 
-/** The same shape without the line rules: checks that a draft read from localStorage fits the form. */
+/** The line rules plus the adjustment rules of the costing spec ("Validación del ajuste"). */
+export const costFormSchema = costFormShape.superRefine((values, ctx) => {
+  const fail = (field: 'adjustmentPercent' | 'adjustmentLabel', message: string) => {
+    ctx.addIssue({ code: 'custom', message, path: [field], input: values[field] });
+  };
+
+  // Blank = 0, which is valid and needs no name.
+  let percent: Big | null = null;
+  const rawPercent = values.adjustmentPercent;
+  if (rawPercent.trim() !== '') {
+    const parsed = toBig(rawPercent);
+    if (parsed === null) fail('adjustmentPercent', messages.notANumber);
+    else if (parsed.lt(0) || parsed.gt(100)) fail('adjustmentPercent', messages.percentRange);
+    else if (!parsed.eq(parsed.round(2, Big.roundDown))) {
+      fail('adjustmentPercent', messages.percentDecimals);
+    } else {
+      percent = parsed;
+    }
+  }
+
+  // With 0 %, blank or an invalid percentage the name is ignored: toSaveRequest sends null.
+  if (percent !== null && percent.gt(0)) {
+    const label = values.adjustmentLabel.trim();
+    if (label === '') fail('adjustmentLabel', messages.labelRequired);
+    else if (label.length > ADJUSTMENT_LABEL_MAX) fail('adjustmentLabel', messages.labelTooLong);
+  }
+});
+
+type AdjustmentField = 'adjustmentPercent' | 'adjustmentLabel';
+
+/** A draft's values: drafts saved before the adjustment existed (group 17) do not have it. */
+export type CostDraftValues = Omit<CostFormValues, AdjustmentField> &
+  Partial<Pick<CostFormValues, AdjustmentField>>;
+
+/** The same shape without the rules: checks that a draft read from localStorage fits the form. */
 export const costFormStructureSchema = z.object({
   tasks: z.array(z.object({ taskId: z.number().int(), lines: z.array(costLineShape) })),
+  adjustmentPercent: z.string().optional(),
+  adjustmentLabel: z.string().optional(),
 });
 
-// Compile-time check: the schema's output and CostFormValues must stay the same shape.
+// Compile-time check: the schemas' output must keep the shape of the form and of its drafts.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const schemaMatchesForm: Same<z.infer<typeof costFormSchema>, CostFormValues> = true;
-const structureMatchesForm: Same<z.infer<typeof costFormStructureSchema>, CostFormValues> = true;
+const structureMatchesDraft: Same<z.infer<typeof costFormStructureSchema>, CostDraftValues> = true;
 void schemaMatchesForm;
-void structureMatchesForm;
+void structureMatchesDraft;

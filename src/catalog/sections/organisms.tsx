@@ -12,6 +12,7 @@ import {
 import { catalogText } from '../text';
 import type { CatalogEntry } from '../types';
 import {
+  CostAdjustmentEditorDemo,
   DevLoginFormDemo,
   JobAccordionListDemo,
   ReportListRetryDemo,
@@ -153,6 +154,38 @@ export const entries: CatalogEntry[] = [
       {
         label: states.readOnly,
         render: () => fit(<TaskCostEditorDemo lines={savedLines} readOnly />),
+      },
+    ],
+  },
+  {
+    name: 'CostAdjustmentEditor',
+    states: [
+      {
+        label: states.withAdjustment,
+        render: () =>
+          fit(
+            <CostAdjustmentEditorDemo
+              lines={savedLines}
+              adjustmentPercent="5"
+              adjustmentLabel={dummy.adjustmentLabel}
+            />,
+          ),
+      },
+      {
+        label: states.noAdjustment,
+        render: () => fit(<CostAdjustmentEditorDemo lines={savedLines} />),
+      },
+      {
+        label: states.readOnly,
+        render: () =>
+          fit(
+            <CostAdjustmentEditorDemo
+              lines={savedLines}
+              adjustmentPercent="5"
+              adjustmentLabel={dummy.adjustmentLabel}
+              readOnly
+            />,
+          ),
       },
     ],
   },

@@ -6,6 +6,7 @@ import * as devLoginForm from '@/components/organisms/DevLoginForm';
 import { mockMatchMedia } from '@/test/mockMatchMedia';
 import { renderWithTheme } from '@/test/renderWithTheme';
 import {
+  CostAdjustmentEditorDemo,
   DevLoginFormDemo,
   JobAccordionListDemo,
   ReportListSelectionDemo,
@@ -24,6 +25,8 @@ const ORGANISM_NAMES = [
   'SignatureList',
   'TaskCostEditor',
   'CostActionsBar',
+  // Group 17.
+  'CostAdjustmentEditor',
 ];
 
 let restoreMatchMedia: (() => void) | undefined;
@@ -34,7 +37,7 @@ afterEach(() => {
 });
 
 describe('catalog: Organisms section (7.1–7.4)', () => {
-  it('lists exactly the 9 organisms of D15, once each', () => {
+  it('lists exactly the 10 organisms (the 9 of D15 plus CostAdjustmentEditor of 17.3), once each', () => {
     const names = entries.map((entry) => entry.name);
 
     expect([...names].sort()).toEqual([...ORGANISM_NAMES].sort());
@@ -195,5 +198,78 @@ describe('catalog: ReportList selection states (16.4)', () => {
 
     expect(screen.getByRole('button', { name: 'Print selected' })).toBeDisabled();
     expect(screen.getByText('Select up to 1 reports to print.')).toBeInTheDocument();
+  });
+});
+
+describe('catalog: CostAdjustmentEditor states (17.3)', () => {
+  const entry = entries.find((item) => item.name === 'CostAdjustmentEditor');
+
+  it('has the states "editable with 5% Taxes", "no adjustment (0%)" and "read only"', () => {
+    expect(entry?.states.map((state) => state.label)).toEqual([
+      'Editable with 5% Taxes (live breakdown, connected to the actions bar)',
+      'No adjustment (0%)',
+      'Read only',
+    ]);
+  });
+
+  /** The amount next to a label of the "Order summary" (TotalRow). */
+  const amountNextTo = (label: string) => {
+    const element = within(screen.getByRole('region', { name: 'Order summary' })).getByText(label, {
+      exact: true,
+    });
+    return element.parentElement?.textContent?.replace(label, '') ?? '';
+  };
+
+  it.each([375, 1280])(
+    'at %i px each state shows its breakdown over the $1,722.00 of savedLines',
+    (width) => {
+      restoreMatchMedia = mockMatchMedia(width);
+      const [editable, noAdjustment, readOnly] = entry?.states ?? [];
+
+      const first = renderWithTheme(<>{editable.render()}</>);
+      expect(screen.getByRole('textbox', { name: 'Adjustment name' })).toHaveValue('Taxes');
+      expect(screen.getByRole('textbox', { name: 'Percentage' })).toHaveValue('5');
+      expect(amountNextTo('Subtotal')).toBe('$1,722.00');
+      expect(amountNextTo('Taxes (5%)')).toBe('$86.10');
+      expect(amountNextTo('Order total')).toBe('$1,808.10');
+      first.unmount();
+
+      const second = renderWithTheme(<>{noAdjustment.render()}</>);
+      expect(screen.getByRole('textbox', { name: 'Percentage' })).toHaveValue('');
+      expect(screen.queryByText(/%\)$/)).toBeNull();
+      expect(amountNextTo('Order total')).toBe('$1,722.00');
+      second.unmount();
+
+      renderWithTheme(<>{readOnly.render()}</>);
+      expect(screen.queryAllByRole('textbox')).toEqual([]);
+      expect(amountNextTo('Taxes (5%)')).toBe('$86.10');
+      expect(amountNextTo('Order total')).toBe('$1,808.10');
+    },
+  );
+
+  it('the editable demo updates the breakdown and the actions bar live, and Discard restores it', async () => {
+    restoreMatchMedia = mockMatchMedia(1280);
+    const user = userEvent.setup();
+    renderWithTheme(
+      <CostAdjustmentEditorDemo lines={savedLines} adjustmentPercent="5" adjustmentLabel="Taxes" />,
+    );
+    const percent = screen.getByRole('textbox', { name: 'Percentage' });
+    expect(screen.getByRole('button', { name: 'Save costs' })).toBeDisabled();
+
+    await user.clear(percent);
+    await user.type(percent, '10');
+
+    expect(amountNextTo('Taxes (10%)')).toBe('$172.20');
+    expect(amountNextTo('Order total')).toBe('$1,894.20');
+    // The CostActionsBar outside the summary shows the same total.
+    const totals = screen.getAllByText('Order total');
+    expect(totals).toHaveLength(2);
+    expect(totals[1].parentElement).toHaveTextContent('$1,894.20');
+    expect(screen.getByRole('button', { name: 'Save costs' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+
+    expect(percent).toHaveValue('5');
+    expect(amountNextTo('Order total')).toBe('$1,808.10');
   });
 });

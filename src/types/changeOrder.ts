@@ -53,8 +53,11 @@ export interface ChangeOrderResponseDTO {
   /** `'YYYY-MM-DD'`, no time zone: format it with `formatDate`. */
   orderDate: string;
   orderNumber: number;
-  /** Money: operate only through `toBig()`. */
+  /** Money: operate only through `toBig()`. Includes the adjustment. */
   amount: number;
+  /** 0–100; 0 = no adjustment (D7). */
+  adjustmentPercent: number;
+  adjustmentLabel: string | null;
   orderStatus: ChangeOrderStatus;
   createdBy: string;
   /** `'YYYY-MM-DDTHH:mm:ss'`, no time zone. */

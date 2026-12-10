@@ -32,6 +32,11 @@ function parseId(value: string | readonly string[] | undefined): number | null {
 function emptyCosts(order: ChangeOrderResponseDTO): ChangeOrderCosts {
   return {
     changeOrderId: order.id,
+    subtotal: 0,
+    // The order's own adjustment; read defensively in case the real DTO leaves it out.
+    adjustmentPercent: order.adjustmentPercent ?? 0,
+    adjustmentLabel: order.adjustmentLabel ?? null,
+    adjustmentAmount: 0,
     amount: 0,
     tasks: order.tasks.map((task) => ({ taskId: task.id, subtotal: 0, lines: [] })),
   };
@@ -89,14 +94,17 @@ export function createCostsHandlers(options: {
   ];
 }
 
-/** Replaces `amount` with the mock's saved amount on the orders that have costs saved. */
+/**
+ * Replaces `amount` and the adjustment with the mock's saved ones on the orders that have costs
+ * saved.
+ */
 export function applyStoredAmounts(
   orders: ChangeOrderResponseDTO[],
   store: CostsStore,
 ): ChangeOrderResponseDTO[] {
   return orders.map((order) => {
-    const amount = store.storedAmount(order.id);
-    return amount === undefined ? order : { ...order, amount };
+    const overlay = store.storedOverlay(order.id);
+    return overlay === undefined ? order : { ...order, ...overlay };
   });
 }
 
@@ -113,8 +121,8 @@ async function copyResponse(response: Response): Promise<Response> {
 }
 
 /**
- * Passes the real change-order reads through and overlays the mock's saved `amount`, so the list's
- * "pending costs" count and the totals reflect what was saved in the mock.
+ * Passes the real change-order reads through and overlays the mock's saved `amount` and
+ * adjustment, so the list's "pending costs" count and the totals reflect what was saved in the mock.
  */
 export function createAmountOverlayHandlers(store: CostsStore): HttpHandler[] {
   async function overlay<T>(request: Request, apply: (data: T) => T): Promise<Response> {

@@ -231,6 +231,8 @@ export const catalogText = {
       editable: 'Editable with saved lines (live subtotal, connected to the actions bar)',
       noLines: 'No lines',
       readOnly: 'Read only',
+      withAdjustment: 'Editable with 5% Taxes (live breakdown, connected to the actions bar)',
+      noAdjustment: 'No adjustment (0%)',
       noChanges: 'No changes',
       withChanges: 'With changes',
       saving: 'Saving',
@@ -240,6 +242,7 @@ export const catalogText = {
     },
     dummy: {
       mockCosts: 'Mock costs',
+      adjustmentLabel: 'Taxes',
       lastPrint: (ids: number[]) => `Print selected: ${ids.join(', ')}`,
       userName: 'boss@example.com',
       loginError: 'Invalid email or password.',

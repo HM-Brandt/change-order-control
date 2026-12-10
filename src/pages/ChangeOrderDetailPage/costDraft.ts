@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CostFormValues } from '@/components/organisms';
-import { costFormStructureSchema } from './costSchema';
+import { costFormStructureSchema, type CostDraftValues } from './costSchema';
 
 // Local drafts of unsaved costs, kept when the session ends (D11). localStorage, not
 // sessionStorage: the return from the login may happen in another tab.
@@ -10,7 +10,8 @@ export const costDraftKey = (id: number) => `coc:cost-draft:${id}`;
 export interface CostDraft {
   /** ISO 8601 (`new Date().toISOString()`). */
   savedAt: string;
-  values: CostFormValues;
+  /** Drafts saved before group 17 have no adjustment fields. */
+  values: CostDraftValues;
 }
 
 const costDraftSchema = z.object({ savedAt: z.string(), values: costFormStructureSchema });

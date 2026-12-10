@@ -156,11 +156,15 @@ in dev.
 ### Contract
 
 `GET /api/v2/job-management/change-order/{id}/costs` returns the cost lines of every task of the
-order. Example for Change Order 20:
+order and its percentage adjustment. Example for Change Order 20, without an adjustment:
 
 ```json
 {
   "changeOrderId": 20,
+  "subtotal": 2782.00,
+  "adjustmentPercent": 0,
+  "adjustmentLabel": null,
+  "adjustmentAmount": 0,
   "amount": 2782.00,
   "tasks": [
     {
@@ -184,11 +188,14 @@ order. Example for Change Order 20:
 }
 ```
 
-`PUT /api/v2/job-management/change-order/{id}/costs` saves every line of the order in one request.
-This body keeps the existing lines and adds a new `DUMPSTER` line to task 19:
+`PUT /api/v2/job-management/change-order/{id}/costs` saves every line of the order and its
+adjustment in one request. This body keeps the existing lines, adds a new `DUMPSTER` line to task 19
+and keeps the order without an adjustment:
 
 ```json
 {
+  "adjustmentPercent": 0,
+  "adjustmentLabel": null,
   "tasks": [
     {
       "taskId": 19,
@@ -214,16 +221,27 @@ The `200` response of the `PUT` has the same shape as the `GET`, with the totals
 server (in this example, the new line gets an `id`, task 19 adds up to `2322.00` and `amount` to
 `3082.00`).
 
+With an adjustment: if the lines of the `GET` example are saved with `"adjustmentPercent": 5` and
+`"adjustmentLabel": "Taxes"`, the response has `"subtotal": 2782.00`, `"adjustmentAmount": 139.10`
+and `"amount": 2921.10`.
+
 Rules:
 
 - `category` is one of `FOREMAN`, `LABOR`, `EQUIPMENT`, `TOOL`, `DUMPSTER`, `MATERIAL`, `OTHER`.
 - The `PUT` **replaces** every line of the order: lines that are not sent are deleted, and
   `id: null` is a new line. It all happens in one transaction.
 - The client never sends totals. The server calculates
-  `total = round(quantity × (hours ?? 1) × rate, 2)` rounding half-up, then each task's `subtotal`
-  and the order's `amount`, and ignores any total the client sends.
+  `total = round(quantity × (hours ?? 1) × rate, 2)` rounding half-up, then each task's `subtotal`,
+  the order's `subtotal` (the sum of the task subtotals),
+  `adjustmentAmount = round(subtotal × adjustmentPercent / 100, 2)` rounding half-up and
+  `amount = subtotal + adjustmentAmount`, and ignores any total the client sends.
+- The adjustment travels in the same `PUT` and the same transaction as the lines:
+  `adjustmentPercent` is optional (missing = `0`) and `adjustmentLabel` is `null` when the percent
+  is `0`.
 - Validation: `quantity > 0`; `hours` is `null` or `> 0`; `rate >= 0` with at most 2 decimals;
-  `OTHER` needs a `description`; every `taskId` belongs to the order.
+  `OTHER` needs a `description`; every `taskId` belongs to the order; `adjustmentPercent` is a
+  number from `0` to `100` with at most 2 decimals; `adjustmentLabel` is `null` or text of at most
+  50 characters, and it is required (not blank) when `adjustmentPercent` is greater than `0`.
 - Errors use the job-management error body (`{ "message", "status", "timestamp" }`):
   - `404` if the order does not exist.
   - `409` if the order is not `FINALIZED` (`Costs can only be saved on finalized change orders`).
@@ -237,8 +255,11 @@ Rules:
 - The mock reads the real order from job-management (its status and tasks), so the `409` and the
   task list match the real data. job-management must be running.
 - The saved costs live in memory and are lost when the page reloads.
-- The mock also overlays the saved `amount` on `/change-order/all`, `/change-order/job/{jobId}` and
-  `/change-order/{id}`, so the list's pending-costs count and the totals reflect what was saved.
+- The mock also overlays the saved `amount`, `adjustmentPercent` and `adjustmentLabel` on
+  `/change-order/all`, `/change-order/job/{jobId}` and `/change-order/{id}`, so the list's
+  pending-costs count and the totals (with the adjustment) reflect what was saved.
+- Before anything is saved, the mock's `GET .../costs` answers the order's own `adjustmentPercent`
+  and `adjustmentLabel` with every amount at `0`.
 - When the backend publishes `/costs`, set `VITE_MOCK_COSTS=false`; no code changes are needed.
 
 ## PDF reports API (endpoints and mock)

@@ -540,6 +540,11 @@ describe('ChangeOrderDetailPage: tasks and signatures (10.2)', () => {
     renderApp('/change-orders/20');
     await detailHeading();
 
+    // Only the boss's Costs section is editable (group 11 lines, group 17 adjustment): nothing of
+    // the manager's report (header, Tasks, Signatures) is an editable field.
+    const costs = screen.getByRole('region', { name: 'Costs' });
+    const outsideCosts = (elements: Iterable<Element>) =>
+      [...elements].filter((element) => !costs.contains(element));
     for (const role of [
       'textbox',
       'spinbutton',
@@ -549,10 +554,12 @@ describe('ChangeOrderDetailPage: tasks and signatures (10.2)', () => {
       'switch',
       'slider',
     ]) {
-      expect(screen.queryAllByRole(role), role).toHaveLength(0);
+      expect(outsideCosts(screen.queryAllByRole(role)), role).toHaveLength(0);
+      expect(within(tasksRegion()).queryAllByRole(role), `Tasks ${role}`).toHaveLength(0);
+      expect(within(signaturesRegion()).queryAllByRole(role), `Signatures ${role}`).toHaveLength(0);
     }
     expect(
-      document.querySelectorAll('input, textarea, select, [contenteditable="true"]'),
+      outsideCosts(document.querySelectorAll('input, textarea, select, [contenteditable="true"]')),
     ).toHaveLength(0);
   });
 
@@ -673,7 +680,11 @@ describe('ChangeOrderDetailPage: responsive (10.3)', () => {
         .getAllByRole('region')
         .filter((region) => region.parentElement === sections),
     ).toEqual([tasksRegion(), costs, signaturesRegion()]);
-    expect(within(costs).getAllByRole('region')).toHaveLength(1);
+    // Inside Costs: the task's cost editor, then the "Order summary" of group 17.
+    const costRegions = within(costs).getAllByRole('region');
+    expect(costRegions.filter((region) => region.dataset.taskId !== undefined)).toHaveLength(1);
+    expect(costRegions).toHaveLength(2);
+    expect(costRegions[1]).toBe(within(costs).getByRole('region', { name: 'Order summary' }));
 
     const signatures = signaturesRegion();
     expect(signatures.querySelectorAll('[data-variant="card"]')).toHaveLength(2);

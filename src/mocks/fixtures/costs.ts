@@ -1,8 +1,13 @@
 import type { ChangeOrderCosts, SaveCostsRequest } from '@/types';
 
 // D7 example for Change Order 20. Totals follow round(quantity × (hours ?? 1) × rate, 2) half-up.
+// No adjustment (0 %): subtotal and amount are the same.
 export const changeOrder20Costs = {
   changeOrderId: 20,
+  subtotal: 2782.0,
+  adjustmentPercent: 0,
+  adjustmentLabel: null,
+  adjustmentAmount: 0,
   amount: 2782.0,
   tasks: [
     {
@@ -72,6 +77,8 @@ export const changeOrder20Costs = {
 
 // PUT body for Change Order 20: keeps the existing lines and adds a new DUMPSTER line (id null, no hours).
 export const saveChangeOrder20Costs = {
+  adjustmentPercent: 0,
+  adjustmentLabel: null,
   tasks: [
     {
       taskId: 19,

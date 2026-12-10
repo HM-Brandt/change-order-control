@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import {
   CostActionsBar,
+  CostAdjustmentEditor,
   JobAccordionList,
   ReportList,
   TaskCostEditor,
@@ -12,7 +13,7 @@ import {
   type CostFormValues,
 } from '@/components/organisms';
 import { DevLoginForm, type DevLoginFormProps } from '@/components/organisms/DevLoginForm';
-import { lineTotal, sumTotals } from '@/lib/money';
+import { lineTotal, orderTotals, sumTotals } from '@/lib/money';
 import { catalogText } from '../text';
 import { demoJobs, demoReports, unknownManagerReports } from './organismData';
 
@@ -105,7 +106,7 @@ interface TaskCostEditorDemoProps {
 /** A form of its own with one task, wired to a CostActionsBar like the detail page does. */
 export function TaskCostEditorDemo({ lines = [], readOnly = false }: TaskCostEditorDemoProps) {
   const methods = useForm<CostFormValues>({
-    defaultValues: { tasks: [{ taskId: 19, lines }] },
+    defaultValues: { tasks: [{ taskId: 19, lines }], adjustmentPercent: '', adjustmentLabel: '' },
   });
   const { control, formState, reset, handleSubmit } = methods;
   const tasks = useWatch({ control, name: 'tasks' });
@@ -123,6 +124,55 @@ export function TaskCostEditorDemo({ lines = [], readOnly = false }: TaskCostEdi
             dirty={formState.isDirty}
             readOnly={readOnly}
             // "Saving" here just makes the current values the new baseline.
+            onSave={() => void handleSubmit((values) => reset(values))()}
+            onDiscard={() => reset()}
+          />
+        </Box>
+      </Stack>
+    </FormProvider>
+  );
+}
+
+interface CostAdjustmentEditorDemoProps {
+  /** Lines of task 19: their sum is the subtotal. */
+  lines: CostFormLine[];
+  adjustmentPercent?: string;
+  adjustmentLabel?: string;
+  readOnly?: boolean;
+}
+
+/** A form of its own with one task's lines, the order summary and a CostActionsBar, like the page. */
+export function CostAdjustmentEditorDemo({
+  lines,
+  adjustmentPercent = '',
+  adjustmentLabel = '',
+  readOnly = false,
+}: CostAdjustmentEditorDemoProps) {
+  const methods = useForm<CostFormValues>({
+    defaultValues: { tasks: [{ taskId: 19, lines }], adjustmentPercent, adjustmentLabel },
+  });
+  const { control, formState, reset, handleSubmit } = methods;
+  const tasks = useWatch({ control, name: 'tasks' });
+  const percent = useWatch({ control, name: 'adjustmentPercent' });
+  const subtotal = sumTotals(
+    (tasks ?? []).flatMap((task) => (task.lines ?? []).map((line) => lineTotal(line))),
+  );
+  const { adjustment, total } = orderTotals({ subtotal, percent });
+
+  return (
+    <FormProvider {...methods}>
+      <Stack spacing={2}>
+        <CostAdjustmentEditor
+          subtotal={subtotal}
+          adjustment={adjustment}
+          total={total}
+          readOnly={readOnly}
+        />
+        <Box>
+          <CostActionsBar
+            total={total}
+            dirty={formState.isDirty}
+            readOnly={readOnly}
             onSave={() => void handleSubmit((values) => reset(values))()}
             onDiscard={() => reset()}
           />

@@ -113,6 +113,10 @@ describe('GET .../costs (4.3, D7)', () => {
       status: 200,
       body: {
         changeOrderId: 20,
+        subtotal: 0,
+        adjustmentPercent: 0,
+        adjustmentLabel: null,
+        adjustmentAmount: 0,
         amount: 0,
         tasks: [
           { taskId: 19, subtotal: 0, lines: [] },
@@ -237,6 +241,10 @@ describe('PUT .../costs (4.3, D7)', () => {
 
     const expected = {
       changeOrderId: 20,
+      subtotal: 702,
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
+      adjustmentAmount: 0,
       amount: 702,
       tasks: [
         {
@@ -263,6 +271,8 @@ describe('PUT .../costs (4.3, D7)', () => {
 
   it('answers with every task of the order, in the order of order.tasks', async () => {
     const reversed: SaveCostsRequest = {
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
       tasks: [...saveChangeOrder20Costs.tasks].reverse(),
     };
 
@@ -631,5 +641,219 @@ describe('amount overlay (4.3: the list reflects what was saved in the mock)', (
     expect(result.filter((order) => order.id !== 20)).toEqual(
       changeOrders.filter((order) => order.id !== 20),
     );
+  });
+});
+
+describe('adjustment in the /costs mock (17.2, D7)', () => {
+  /** Change Order 20's lines ($2,782.00) with the given adjustment. */
+  const taxedBody = (adjustment: Record<string, unknown>) => ({
+    ...adjustment,
+    tasks: saveChangeOrder20Costs.tasks.map((task, index) => ({
+      taskId: task.taskId,
+      // Without the new DUMPSTER line: the lines of changeOrder20Costs, 2782.00.
+      lines: index === 0 ? task.lines.slice(0, 3) : task.lines,
+    })),
+  });
+
+  it('spec "Con ajuste": PUT with 5 / "Taxes" answers subtotal 2782, adjustmentAmount 139.1, amount 2921.1', async () => {
+    const saved = await putCosts(20, taxedBody({ adjustmentPercent: 5, adjustmentLabel: 'Taxes' }));
+
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({
+      ...changeOrder20Costs,
+      subtotal: 2782,
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+      adjustmentAmount: 139.1,
+      amount: 2921.1,
+    });
+    expect(await getCosts(20)).toEqual(saved);
+  });
+
+  it('spec "Redondeo del ajuste": 8.25 % of 149.99 → 12.37 (half-up), amount 162.36', async () => {
+    const saved = await putCosts(20, {
+      adjustmentPercent: 8.25,
+      adjustmentLabel: 'Sales tax',
+      tasks: [
+        {
+          taskId: 19,
+          // 3 × 1.5 × 33.33 = 149.985 → 149.99
+          lines: [
+            {
+              id: null,
+              category: 'LABOR',
+              description: null,
+              quantity: 3,
+              hours: 1.5,
+              rate: 33.33,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({
+      subtotal: 149.99,
+      adjustmentPercent: 8.25,
+      adjustmentLabel: 'Sales tax',
+      adjustmentAmount: 12.37,
+      amount: 162.36,
+    });
+  });
+
+  it('a body without adjustmentPercent is accepted as 0: no adjustment, amount = subtotal', async () => {
+    const saved = await putCosts(20, { tasks: saveChangeOrder20Costs.tasks });
+
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({
+      subtotal: 3082,
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
+      adjustmentAmount: 0,
+      amount: 3082,
+    });
+  });
+
+  it('with 0 % the label is saved as null even if the body sends one', async () => {
+    const saved = await putCosts(20, taxedBody({ adjustmentPercent: 0, adjustmentLabel: 'Taxes' }));
+
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ adjustmentPercent: 0, adjustmentLabel: null, amount: 2782 });
+  });
+
+  it.each([
+    ['101', { adjustmentPercent: 101, adjustmentLabel: 'Taxes' }, 'adjustmentPercent'],
+    ['-1', { adjustmentPercent: -1, adjustmentLabel: 'Taxes' }, 'adjustmentPercent'],
+    [
+      '3 decimals (5.125)',
+      { adjustmentPercent: 5.125, adjustmentLabel: 'Taxes' },
+      'adjustmentPercent',
+    ],
+    ['a text percent', { adjustmentPercent: '5', adjustmentLabel: 'Taxes' }, 'adjustmentPercent'],
+    [
+      '5 % without label (null)',
+      { adjustmentPercent: 5, adjustmentLabel: null },
+      'adjustmentLabel',
+    ],
+    ['5 % without label (missing)', { adjustmentPercent: 5 }, 'adjustmentLabel'],
+    ['5 % with a blank label', { adjustmentPercent: 5, adjustmentLabel: '   ' }, 'adjustmentLabel'],
+    [
+      'a label of 51 characters',
+      { adjustmentPercent: 5, adjustmentLabel: 'x'.repeat(51) },
+      'adjustmentLabel',
+    ],
+  ])('400 with %s, at path %s, and nothing is saved', async (_label, adjustment, path) => {
+    await putCosts(20, changeOrder20Costs);
+
+    const response = await putCosts(20, taxedBody(adjustment));
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      message: 'Validation failed',
+      status: 400,
+      timestamp: expect.any(String),
+      errors: [{ path, message: expect.any(String) }],
+    });
+    expect(await getCosts(20)).toEqual({ status: 200, body: changeOrder20Costs });
+  });
+
+  it('validateCosts: limits 0 and 100 and 2 decimals are valid; a 50-character label is valid', () => {
+    const tasks = saveChangeOrder20Costs.tasks;
+    expect(
+      validateCosts(changeOrder20, { adjustmentPercent: 0, adjustmentLabel: null, tasks }),
+    ).toEqual([]);
+    expect(
+      validateCosts(changeOrder20, { adjustmentPercent: 100, adjustmentLabel: 'All', tasks }),
+    ).toEqual([]);
+    expect(
+      validateCosts(changeOrder20, {
+        adjustmentPercent: 8.25,
+        adjustmentLabel: 'x'.repeat(50),
+        tasks,
+      }),
+    ).toEqual([]);
+  });
+
+  it('validateCosts: adjustment and line errors come together', () => {
+    const paths = validateCosts(changeOrder20, {
+      adjustmentPercent: 101,
+      adjustmentLabel: 'Taxes',
+      tasks: [
+        {
+          taskId: 19,
+          lines: [
+            { id: null, category: 'LABOR', description: null, quantity: 0, hours: null, rate: 1 },
+          ],
+        },
+      ],
+    }).map((error) => error.path);
+    expect(paths).toEqual(
+      expect.arrayContaining(['adjustmentPercent', 'tasks[0].lines[0].quantity']),
+    );
+    expect(paths).toHaveLength(2);
+  });
+
+  it('the overlay: after saving 5 % "Taxes", /all, /job/7 and /20 show amount 2921.1 with the adjustment', async () => {
+    await putCosts(20, taxedBody({ adjustmentPercent: 5, adjustmentLabel: 'Taxes' }));
+    const overlay = { amount: 2921.1, adjustmentPercent: 5, adjustmentLabel: 'Taxes' };
+
+    const all = (await (await fetch(`${BASE}/all`)).json()) as ChangeOrderResponseDTO[];
+    expect(all.find((order) => order.id === 20)).toEqual({ ...changeOrder20, ...overlay });
+    expect(all.filter((order) => order.id !== 20)).toEqual(
+      changeOrders.filter((order) => order.id !== 20),
+    );
+
+    const byJob = (await (await fetch(`${BASE}/job/7`)).json()) as ChangeOrderResponseDTO[];
+    expect(byJob.find((order) => order.id === 20)).toEqual({ ...changeOrder20, ...overlay });
+
+    const one = (await (await fetch(`${BASE}/20`)).json()) as ChangeOrderResponseDTO;
+    expect(one).toEqual({ ...changeOrder20, ...overlay });
+  });
+
+  it('storedOverlay: undefined before a save; amount and adjustment after it', () => {
+    const local = createCostsStore();
+    expect(local.storedOverlay(20)).toBeUndefined();
+
+    local.save(changeOrder20, {
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+      tasks: taxedBody({}).tasks,
+    });
+
+    expect(local.storedOverlay(20)).toEqual({
+      amount: 2921.1,
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+    });
+    expect(local.storedOverlay(7)).toBeUndefined();
+  });
+
+  it("GET before any save answers the order's own adjustment with every amount at 0", async () => {
+    const taxedOrder = { ...changeOrder20, adjustmentPercent: 5, adjustmentLabel: 'Taxes' };
+    // Runtime handlers take precedence over the initial ones until resetHandlers().
+    server.use(
+      ...createCostsHandlers({ store: createCostsStore(), loadOrder: async () => taxedOrder }),
+    );
+    try {
+      const response = await getCosts(20);
+      expect(response).toEqual({
+        status: 200,
+        body: {
+          changeOrderId: 20,
+          subtotal: 0,
+          adjustmentPercent: 5,
+          adjustmentLabel: 'Taxes',
+          adjustmentAmount: 0,
+          amount: 0,
+          tasks: [
+            { taskId: 19, subtotal: 0, lines: [] },
+            { taskId: 21, subtotal: 0, lines: [] },
+          ],
+        },
+      });
+    } finally {
+      server.resetHandlers();
+    }
   });
 });

@@ -336,6 +336,8 @@ describe('AppShell: sign out with unsaved costs (14.3)', () => {
         },
         { taskId: 21, lines: [] },
       ],
+      adjustmentPercent: '',
+      adjustmentLabel: '',
     });
     expect(localStorage.getItem('auth_token')).toBeNull();
     expect(localStorage.getItem('refresh_token')).toBeNull();

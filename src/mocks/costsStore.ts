@@ -1,5 +1,5 @@
 import type Big from 'big.js';
-import { lineTotal, sumTotals } from '@/lib/money';
+import { lineTotal, orderTotals, sumTotals } from '@/lib/money';
 import type {
   ChangeOrderCosts,
   ChangeOrderResponseDTO,
@@ -8,13 +8,20 @@ import type {
   TaskCosts,
 } from '@/types';
 
+/** What the mock overlays on the change-order reads once the order has costs saved. */
+export interface StoredOverlay {
+  amount: number;
+  adjustmentPercent: number;
+  adjustmentLabel: string | null;
+}
+
 /** In-memory state of the `/costs` mock (D8). One instance per worker or per test. */
 export interface CostsStore {
   get(changeOrderId: number): ChangeOrderCosts | undefined;
   /** Replaces every line of the order. `body` must already be validated (`validateCosts`). */
   save(order: ChangeOrderResponseDTO, body: SaveCostsRequest): ChangeOrderCosts;
-  /** `amount` of the saved costs, or `undefined` if the order has none saved. */
-  storedAmount(changeOrderId: number): number | undefined;
+  /** `amount` and adjustment of the saved costs, or `undefined` if the order has none saved. */
+  storedOverlay(changeOrderId: number): StoredOverlay | undefined;
   reset(): void;
 }
 
@@ -60,17 +67,30 @@ export function createCostsStore(): CostsStore {
           lines,
         };
       });
+      // `body` is validated: a missing percent counts as 0, and with 0 % the name is not kept.
+      const adjustmentPercent = body.adjustmentPercent ?? 0;
+      const totals = orderTotals({
+        subtotal: sumTotals(tasks.map((task) => task.subtotal)),
+        percent: adjustmentPercent,
+      });
       const costs: ChangeOrderCosts = {
         changeOrderId: order.id,
-        amount: toMoney(sumTotals(tasks.map((task) => task.subtotal))),
+        subtotal: toMoney(totals.subtotal),
+        adjustmentPercent,
+        adjustmentLabel: adjustmentPercent === 0 ? null : (body.adjustmentLabel ?? null),
+        adjustmentAmount: toMoney(totals.adjustment),
+        amount: toMoney(totals.total),
         tasks,
       };
       costsByOrder.set(order.id, costs);
       return structuredClone(costs);
     },
 
-    storedAmount(changeOrderId) {
-      return costsByOrder.get(changeOrderId)?.amount;
+    storedOverlay(changeOrderId) {
+      const costs = costsByOrder.get(changeOrderId);
+      if (!costs) return undefined;
+      const { amount, adjustmentPercent, adjustmentLabel } = costs;
+      return { amount, adjustmentPercent, adjustmentLabel };
     },
 
     reset() {

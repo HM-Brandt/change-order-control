@@ -12,6 +12,9 @@ export interface CostFormLine extends CostLineValues {
 /** The whole detail form; matches the PUT body (D10). */
 export interface CostFormValues {
   tasks: { taskId: number; lines: CostFormLine[] }[];
+  /** Text as typed; blank = 0 (D9, D10). */
+  adjustmentPercent: string;
+  adjustmentLabel: string;
 }
 
 export const emptyCostLine = (): CostFormLine => ({

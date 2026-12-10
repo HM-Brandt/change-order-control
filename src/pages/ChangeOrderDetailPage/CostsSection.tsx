@@ -6,11 +6,16 @@ import { ApiError } from '@/api';
 import { onSessionEnding } from '@/auth';
 import { LoadingIndicator } from '@/components/atoms';
 import { ActionAlert, StateMessage } from '@/components/molecules';
-import { CostActionsBar, TaskCostEditor, type CostFormValues } from '@/components/organisms';
+import {
+  CostActionsBar,
+  CostAdjustmentEditor,
+  TaskCostEditor,
+  type CostFormValues,
+} from '@/components/organisms';
 import { useCosts, useSaveCosts } from '@/data';
 import { en } from '@/i18n/en';
 import { formatDateTime } from '@/lib/format';
-import { lineTotal, sumTotals } from '@/lib/money';
+import { lineTotal, orderTotals, sumTotals } from '@/lib/money';
 import type { ChangeOrderCosts, ChangeOrderResponseDTO } from '@/types';
 import { clearCostDraft, loadCostDraft, saveCostDraft } from './costDraft';
 import { mergeDraft, toFormValues, toSaveRequest } from './costFormMapping';
@@ -74,9 +79,13 @@ function CostsForm({ changeOrder: co, initialCosts, children }: CostsFormProps) 
   const { isDirty } = form.formState;
 
   const tasks = useWatch({ control, name: 'tasks' });
-  const orderTotal = sumTotals(
+  // The adjustment's name is not needed here: CostAdjustmentEditor reads it through its controller.
+  const adjustmentPercent = useWatch({ control, name: 'adjustmentPercent' });
+  const subtotal = sumTotals(
     (tasks ?? []).map((task) => sumTotals((task.lines ?? []).map(lineTotal))),
   );
+  // One source for the summary and the CostActionsBar: total = subtotal + adjustment (D9).
+  const { adjustment, total } = orderTotals({ subtotal, percent: adjustmentPercent });
 
   const save = useSaveCosts({ changeOrderId: co.id, jobId: co.jobId });
   const { show, snackbar } = useCostsFeedback();
@@ -176,12 +185,18 @@ function CostsForm({ changeOrder: co, initialCosts, children }: CostsFormProps) 
           readOnly={readOnly}
         />
       ))}
+      <CostAdjustmentEditor
+        subtotal={subtotal}
+        adjustment={adjustment}
+        total={total}
+        readOnly={readOnly}
+      />
     </Stack>
   );
 
   const footer = (
     <CostActionsBar
-      total={orderTotal}
+      total={total}
       dirty={isDirty}
       saving={save.isPending}
       readOnly={readOnly}

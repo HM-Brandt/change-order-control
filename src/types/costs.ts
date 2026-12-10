@@ -33,7 +33,15 @@ export interface TaskCosts {
 
 export interface ChangeOrderCosts {
   changeOrderId: number;
-  /** Money: operate only through `toBig()`. */
+  /** Sum of the task subtotals, without the adjustment. Money: operate only through `toBig()`. */
+  subtotal: number;
+  /** 0–100 with at most 2 decimals; 0 = no adjustment (D7). */
+  adjustmentPercent: number;
+  /** Name of the adjustment (e.g. "Taxes"); `null` when the percent is 0. */
+  adjustmentLabel: string | null;
+  /** round(subtotal × adjustmentPercent / 100, 2) half-up. Money: operate only through `toBig()`. */
+  adjustmentAmount: number;
+  /** `subtotal + adjustmentAmount`. Money: operate only through `toBig()`. */
   amount: number;
   tasks: TaskCosts[];
 }
@@ -56,5 +64,9 @@ export interface TaskCostsInput {
 
 /** The `PUT` replaces every line of the order (D7). */
 export interface SaveCostsRequest {
+  /** 0–100 with at most 2 decimals (D7). */
+  adjustmentPercent: number;
+  /** `null` when `adjustmentPercent` is 0. */
+  adjustmentLabel: string | null;
   tasks: TaskCostsInput[];
 }

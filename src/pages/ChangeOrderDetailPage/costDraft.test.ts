@@ -21,6 +21,8 @@ const values: CostFormValues = {
     },
     { taskId: 21, lines: [] },
   ],
+  adjustmentPercent: '5',
+  adjustmentLabel: 'Taxes',
 };
 
 afterEach(() => {
@@ -96,10 +98,38 @@ describe('costDraft (11.6)', () => {
       tasks: [
         { taskId: 19, lines: [{ ...values.tasks[0].lines[0], quantity: '0', category: '' }] },
       ],
+      adjustmentPercent: '101',
+      adjustmentLabel: '',
     };
     saveCostDraft(20, invalid);
 
     expect(loadCostDraft(20)?.values).toEqual(invalid);
+  });
+
+  it('17.1: a draft saved before the adjustment existed (only tasks) is still loaded', () => {
+    const oldValues = { tasks: values.tasks };
+    localStorage.setItem(
+      'coc:cost-draft:20',
+      JSON.stringify({ savedAt: '2026-11-30T16:12:00Z', values: oldValues }),
+    );
+
+    const draft = loadCostDraft(20);
+    expect(draft?.values).toEqual(oldValues);
+    expect(draft?.values.adjustmentPercent).toBeUndefined();
+    expect(localStorage.getItem('coc:cost-draft:20')).not.toBeNull();
+  });
+
+  it('17.1: a draft whose adjustment is not text is ignored and removed', () => {
+    localStorage.setItem(
+      'coc:cost-draft:20',
+      JSON.stringify({
+        savedAt: '2026-11-30T16:12:00Z',
+        values: { tasks: values.tasks, adjustmentPercent: 5, adjustmentLabel: 'Taxes' },
+      }),
+    );
+
+    expect(loadCostDraft(20)).toBeNull();
+    expect(localStorage.getItem('coc:cost-draft:20')).toBeNull();
   });
 
   it('clearCostDraft removes only that draft', () => {

@@ -65,7 +65,7 @@ export const en = {
     discarded: 'Changes discarded',
     saveError: {
       notFinalized: "This change order is no longer finalized, so its costs can't be saved.",
-      invalid: 'The server rejected some cost lines. Check them and try again.',
+      invalid: 'The server rejected some costs. Check them and try again.',
       generic: "Couldn't save the costs. Your changes are kept; try again.",
     },
     leave: {
@@ -83,6 +83,16 @@ export const en = {
       restored: 'Draft restored. Review and save.',
       discarded: 'Draft discarded',
     },
+    adjustment: {
+      sectionTitle: 'Order summary',
+      nameLabel: 'Adjustment name',
+      namePlaceholder: 'e.g. Taxes',
+      percentLabel: 'Percentage',
+      percentPlaceholder: '0',
+      percentSuffix: '%',
+      defaultName: 'Adjustment',
+      rowLabel: (name: string, percent: string) => `${name} (${percent}%)`,
+    },
     validation: {
       categoryRequired: 'Select a category',
       notANumber: 'Enter a number',
@@ -93,6 +103,10 @@ export const en = {
       rateNonNegative: 'Rate must be 0 or greater',
       rateDecimals: 'Rate can have at most 2 decimals',
       descriptionRequired: 'Description is required for Other',
+      percentRange: 'Percentage must be between 0 and 100',
+      percentDecimals: 'Percentage can have at most 2 decimals',
+      labelRequired: 'Name is required when a percentage is set',
+      labelTooLong: 'Name can have at most 50 characters',
     },
   },
   signatures: {

@@ -16,6 +16,7 @@ import { mockMatchMedia } from '@/test/mockMatchMedia';
 import { costsUrl, errorResponse, listHandlers, seedCosts } from '@/test/listServer';
 import type { ChangeOrderResponseDTO, CostCategory, SaveCostsRequest } from '@/types';
 import { PRELOAD_TIMEOUT, preloadRoutePages } from '@/test/preloadPages';
+import type { CostDraftValues } from './costSchema';
 
 // Integration tests of the costs capture on the detail page (group 11, spec change-order-costing):
 // the real routes in a memory router, the app's Providers with a test QueryClient (no retries) and
@@ -125,11 +126,15 @@ async function costsLoaded() {
   });
 }
 
+/** The TaskCostEditors of the Costs section (the "Order summary" region has no task id). */
+const taskEditors = () =>
+  within(costsRegion())
+    .getAllByRole('region')
+    .filter((region) => region.dataset.taskId !== undefined);
+
 /** The TaskCostEditor of a task of the order (both tasks of Change Order 20 share their name). */
 function taskEditor(taskId: number): HTMLElement {
-  const editor = within(costsRegion())
-    .getAllByRole('region')
-    .find((region) => region.dataset.taskId === String(taskId));
+  const editor = taskEditors().find((region) => region.dataset.taskId === String(taskId));
   if (!editor) throw new Error(`No cost editor for task ${taskId}`);
   return editor;
 }
@@ -152,6 +157,9 @@ function headerTotal(): string {
   const dt = within(slot('header')).getByText('Order total', { selector: 'dt' });
   return dt.nextElementSibling?.textContent ?? '';
 }
+
+/** The "Order summary" section (CostAdjustmentEditor) of the Costs section. */
+const orderSummary = () => within(costsRegion()).getByRole('region', { name: 'Order summary' });
 
 const field = (line: HTMLElement, name: 'Quantity' | 'Hours' | 'Rate' | 'Description') =>
   within(line).getByRole('textbox', { name });
@@ -204,9 +212,12 @@ const draftValues: CostFormValues = {
     },
     { taskId: 21, lines: [] },
   ],
+  adjustmentPercent: '',
+  adjustmentLabel: '',
 };
 
-function storeDraft(values: CostFormValues = draftValues, savedAt = '2026-11-30T16:12:00') {
+/** Stores a draft; `values` may be one saved before group 17 (without the adjustment). */
+function storeDraft(values: CostDraftValues = draftValues, savedAt = '2026-11-30T16:12:00') {
   localStorage.setItem(DRAFT_KEY, JSON.stringify({ savedAt, values }));
 }
 
@@ -253,12 +264,14 @@ describe('costs: load the form (11.1)', () => {
       expect(within(editor).queryAllByRole('group')).toEqual([]);
       expect(subtotalOf(taskId)).toBe('$0.00');
     }
-    // One editor per task of the order, in its order.
-    expect(
-      within(costsRegion())
-        .getAllByRole('region')
-        .map((region) => region.dataset.taskId),
-    ).toEqual(['19', '21']);
+    // One editor per task of the order, in its order, then the order summary (17.3).
+    expect(taskEditors().map((region) => region.dataset.taskId)).toEqual(['19', '21']);
+    const regions = within(costsRegion()).getAllByRole('region');
+    expect(regions).toHaveLength(3);
+    expect(regions[2]).toBe(orderSummary());
+    // Without an adjustment: no adjustment row and the order total equals the subtotal.
+    expect(amountNextTo('Subtotal', orderSummary())).toBe('$0.00');
+    expect(amountNextTo('Order total', orderSummary())).toBe('$0.00');
     expect(footerTotal()).toBe('$0.00');
     expect(saveButton()).toBeDisabled();
   });
@@ -439,6 +452,10 @@ describe('costs: read only unless FINALIZED (11.3)', () => {
     // Saved lines, so there would be something to edit or remove.
     seedCosts(store, order9, {
       changeOrderId: 9,
+      subtotal: 702,
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
+      adjustmentAmount: 0,
       amount: 702,
       tasks: [
         {
@@ -471,7 +488,7 @@ describe('costs: read only unless FINALIZED (11.3)', () => {
     const line = lineOf(costs, 1);
     expect(within(line).getByText('Foreman')).toBeInTheDocument();
     expect(within(line).getByText('$702.00')).toBeInTheDocument();
-    expect(amountNextTo('Subtotal', costs)).toBe('$702.00');
+    expect(subtotalOf(order9.tasks[0].id)).toBe('$702.00');
     expect(footerTotal()).toBe('$702.00');
 
     // Nothing to add, edit or remove, and nothing to save or discard.
@@ -615,6 +632,8 @@ describe('costs: save (11.4)', () => {
     // A single PUT with both tasks (21 without lines) and no totals.
     expect(putBodies).toHaveLength(1);
     expect(await putBodies[0]).toEqual({
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
       tasks: [
         {
           taskId: 19,
@@ -703,7 +722,7 @@ describe('costs: save (11.4)', () => {
   it.each([
     [409, "This change order is no longer finalized, so its costs can't be saved."],
     [500, "Couldn't save the costs. Your changes are kept; try again."],
-    [400, 'The server rejected some cost lines. Check them and try again.'],
+    [400, 'The server rejected some costs. Check them and try again.'],
   ])('spec "Error al guardar": a %i shows "%s" and keeps every edit', async (status, message) => {
     server.use(http.put(costsUrl(20), () => errorResponse(status, 'Rejected')));
     const { user } = renderApp();
@@ -923,6 +942,8 @@ describe('costs: local drafts when the session ends (11.6)', () => {
         },
         { taskId: 21, lines: [] },
       ],
+      adjustmentPercent: '',
+      adjustmentLabel: '',
     } satisfies CostFormValues);
     expect(localStorage.getItem('auth_token')).toBeNull();
 
@@ -987,6 +1008,8 @@ describe('costs: local drafts when the session ends (11.6)', () => {
     expect(await screen.findByText('Costs saved')).toBeInTheDocument();
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     expect(await putBodies[0]).toEqual({
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
       tasks: [
         {
           taskId: 19,
@@ -1073,7 +1096,8 @@ describe('costs: local drafts when the session ends (11.6)', () => {
     expect(within(taskEditor(21)).getAllByRole('group')).toHaveLength(2);
     expect(subtotalOf(21)).toBe('$760.00');
     expect(footerTotal()).toBe('$3,480.00');
-    expect(within(costsRegion()).getAllByRole('region')).toHaveLength(2);
+    // Only the order's two tasks get an editor: task 999 of the draft is dropped.
+    expect(taskEditors()).toHaveLength(2);
   });
 
   it('a draft with corrupt JSON is ignored and removed', async () => {
@@ -1119,5 +1143,377 @@ describe('costs: touch layout (11.7)', () => {
     await user.click(within(taskEditor(19)).getByRole('button', { name: 'Add line' }));
 
     expect(lineOf(taskEditor(19), 1)).toHaveAttribute('data-variant', 'row');
+  });
+});
+
+// --- 17.3 --------------------------------------------------------------------------------------
+
+describe('costs: percentage adjustment and order summary (17.3)', () => {
+  const nameField = () => within(orderSummary()).getByRole('textbox', { name: 'Adjustment name' });
+  const percentField = () => within(orderSummary()).getByRole('textbox', { name: 'Percentage' });
+  const summaryAmount = (label: string) => amountNextTo(label, orderSummary());
+
+  /** Change Order 20 saved with 5 % "Taxes": subtotal $2,782.00, $139.10, amount $2,921.10. */
+  const taxedCosts = {
+    ...changeOrder20Costs,
+    subtotal: 2782,
+    adjustmentPercent: 5,
+    adjustmentLabel: 'Taxes',
+    adjustmentAmount: 139.1,
+    amount: 2921.1,
+  };
+
+  /** Task 19 with 1×6×117 and 2×6×85 ($1,722.00), then the adjustment typed by the user. */
+  async function captureTask19(user: UserEvent, name: string, percent: string) {
+    await addLine(user, 19, 1, foreman1x6x117);
+    await addLine(user, 19, 2, labor2x6x85);
+    if (name) await user.type(nameField(), name);
+    if (percent) await user.type(percentField(), percent);
+  }
+
+  it('spec "Sin ajuste": the Order summary comes after the tasks with empty fields and no adjustment row', async () => {
+    renderApp();
+    await costsLoaded();
+
+    const regions = within(costsRegion()).getAllByRole('region');
+    expect(regions[regions.length - 1]).toBe(orderSummary());
+    expect(
+      within(orderSummary()).getByRole('heading', { level: 3, name: 'Order summary' }),
+    ).toBeInTheDocument();
+    expect(nameField()).toHaveValue('');
+    expect(nameField()).toHaveAttribute('placeholder', 'e.g. Taxes');
+    expect(percentField()).toHaveValue('');
+    expect(percentField()).toHaveAttribute('placeholder', '0');
+    expect(within(orderSummary()).queryByText(/%\)$/)).toBeNull();
+    expect(summaryAmount('Subtotal')).toBe('$0.00');
+    expect(summaryAmount('Order total')).toBe('$0.00');
+  });
+
+  it('spec "Con ajuste" (17.3): 1×6×117 and 2×6×85 in task 19 with "Taxes" and 5 show Subtotal $1,722.00, "Taxes (5%)" $86.10 and Order total $1,808.10, also in CostActionsBar', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+
+    await captureTask19(user, 'Taxes', '5');
+
+    expect(subtotalOf(19)).toBe('$1,722.00');
+    expect(summaryAmount('Subtotal')).toBe('$1,722.00');
+    expect(summaryAmount('Taxes (5%)')).toBe('$86.10');
+    expect(summaryAmount('Order total')).toBe('$1,808.10');
+    expect(footerTotal()).toBe('$1,808.10');
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it('saving sends a single PUT with adjustmentPercent: 5 and adjustmentLabel: "Taxes", and the saved total shows everywhere', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '5');
+
+    await user.click(saveButton());
+
+    expect(await screen.findByText('Costs saved')).toBeInTheDocument();
+    expect(putBodies).toHaveLength(1);
+    expect(await putBodies[0]).toEqual({
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+      tasks: [
+        {
+          taskId: 19,
+          lines: [
+            { id: null, category: 'FOREMAN', description: null, quantity: 1, hours: 6, rate: 117 },
+            { id: null, category: 'LABOR', description: null, quantity: 2, hours: 6, rate: 85 },
+          ],
+        },
+        { taskId: 21, lines: [] },
+      ],
+    } satisfies SaveCostsRequest);
+
+    // The form holds the server's response: the same adjustment, clean.
+    expect(nameField()).toHaveValue('Taxes');
+    expect(percentField()).toHaveValue('5');
+    expect(summaryAmount('Taxes (5%)')).toBe('$86.10');
+    expect(summaryAmount('Order total')).toBe('$1,808.10');
+    expect(footerTotal()).toBe('$1,808.10');
+    expect(saveButton()).toBeDisabled();
+    // The header shows the saved amount, with the adjustment.
+    await waitFor(() => expect(headerTotal()).toBe('$1,808.10'));
+  });
+
+  it('spec "Ajuste sin nombre": 5 % without a name sends nothing, marks the name and puts the focus on it', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, '', '5');
+    // Without a name the row still shows the adjustment, as "Adjustment (5%)".
+    expect(summaryAmount('Adjustment (5%)')).toBe('$86.10');
+
+    await user.click(saveButton());
+
+    await waitFor(() => expect(nameField()).toHaveAttribute('aria-invalid', 'true'));
+    expect(nameField()).toHaveAccessibleDescription('Name is required when a percentage is set');
+    expect(nameField()).toHaveFocus();
+    expect(percentField()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(putBodies).toHaveLength(0);
+    expect(screen.queryByText('Costs saved')).toBeNull();
+  });
+
+  it('spec "Porcentaje inválido": with 101 there is no adjustment row, both totals equal the subtotal, and saving shows "Percentage must be between 0 and 100" without a PUT', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '101');
+
+    expect(within(orderSummary()).queryByText(/%\)$/)).toBeNull();
+    expect(summaryAmount('Subtotal')).toBe('$1,722.00');
+    expect(summaryAmount('Order total')).toBe('$1,722.00');
+    expect(footerTotal()).toBe('$1,722.00');
+
+    await user.click(saveButton());
+
+    await waitFor(() => expect(percentField()).toHaveAttribute('aria-invalid', 'true'));
+    expect(percentField()).toHaveAccessibleDescription('Percentage must be between 0 and 100');
+    expect(within(orderSummary()).getByText('Percentage must be between 0 and 100')).toBeVisible();
+    expect(percentField()).toHaveFocus();
+    expect(putBodies).toHaveLength(0);
+    expect(screen.queryByText('Costs saved')).toBeNull();
+  });
+
+  it('spec "Porcentaje inválido": 5.125 says "Percentage can have at most 2 decimals" and sends nothing', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '5.125');
+
+    await user.click(saveButton());
+
+    await waitFor(() => expect(percentField()).toHaveAttribute('aria-invalid', 'true'));
+    expect(percentField()).toHaveAccessibleDescription('Percentage can have at most 2 decimals');
+    expect(putBodies).toHaveLength(0);
+  });
+
+  it('saved costs with 5 % "Taxes" load into the summary: $2,782.00, $139.10, $2,921.10, and the header total', async () => {
+    seedCosts(store, changeOrder20, taxedCosts);
+    renderApp();
+    await costsLoaded();
+
+    expect(nameField()).toHaveValue('Taxes');
+    expect(percentField()).toHaveValue('5');
+    expect(summaryAmount('Subtotal')).toBe('$2,782.00');
+    expect(summaryAmount('Taxes (5%)')).toBe('$139.10');
+    expect(summaryAmount('Order total')).toBe('$2,921.10');
+    expect(footerTotal()).toBe('$2,921.10');
+    expect(headerTotal()).toBe('$2,921.10');
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('changing only the percentage enables "Save costs"; "Discard changes" restores it', async () => {
+    seedCosts(store, changeOrder20, taxedCosts);
+    const { user } = renderApp();
+    await costsLoaded();
+    expect(saveButton()).toBeDisabled();
+
+    await user.clear(percentField());
+    await user.type(percentField(), '8.25');
+
+    expect(saveButton()).toBeEnabled();
+    expect(discardButton()).toBeEnabled();
+    expect(within(slot('footer')).getByText('Unsaved changes')).toBeInTheDocument();
+    // 2782 × 8.25 % = 229.515 → $229.52 (half-up).
+    expect(summaryAmount('Taxes (8.25%)')).toBe('$229.52');
+    expect(footerTotal()).toBe('$3,011.52');
+
+    await user.click(discardButton());
+
+    expect(await screen.findByText('Changes discarded')).toBeInTheDocument();
+    expect(percentField()).toHaveValue('5');
+    expect(nameField()).toHaveValue('Taxes');
+    expect(summaryAmount('Taxes (5%)')).toBe('$139.10');
+    expect(footerTotal()).toBe('$2,921.10');
+    expect(saveButton()).toBeDisabled();
+    expect(discardButton()).toBeDisabled();
+    expect(putBodies).toHaveLength(0);
+  });
+
+  it('typing the saved percentage back leaves nothing to save', async () => {
+    seedCosts(store, changeOrder20, taxedCosts);
+    const { user } = renderApp();
+    await costsLoaded();
+
+    await user.clear(percentField());
+    await user.type(percentField(), '6');
+    expect(saveButton()).toBeEnabled();
+    await user.clear(percentField());
+    await user.type(percentField(), '5');
+
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('clearing the percentage saves 0 % with adjustmentLabel: null', async () => {
+    seedCosts(store, changeOrder20, taxedCosts);
+    const { user } = renderApp();
+    await costsLoaded();
+
+    await user.clear(percentField());
+    expect(within(orderSummary()).queryByText(/%\)$/)).toBeNull();
+    expect(footerTotal()).toBe('$2,782.00');
+    await user.click(saveButton());
+
+    expect(await screen.findByText('Costs saved')).toBeInTheDocument();
+    const body = (await putBodies[0]) as SaveCostsRequest;
+    expect(body.adjustmentPercent).toBe(0);
+    expect(body.adjustmentLabel).toBeNull();
+    expect(nameField()).toHaveValue('');
+    expect(percentField()).toHaveValue('');
+    await waitFor(() => expect(headerTotal()).toBe('$2,782.00'));
+  });
+
+  it('with a blank percentage a name of 51 characters does not block the save: the PUT has adjustmentPercent: 0 and adjustmentLabel: null', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await addLine(user, 19, 1, foreman1x6x117);
+    await user.type(nameField(), 'x'.repeat(51));
+    expect(percentField()).toHaveValue('');
+
+    await user.click(saveButton());
+
+    expect(await screen.findByText('Costs saved')).toBeInTheDocument();
+    expect(nameField()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(putBodies).toHaveLength(1);
+    expect(await putBodies[0]).toEqual({
+      adjustmentPercent: 0,
+      adjustmentLabel: null,
+      tasks: [
+        {
+          taskId: 19,
+          lines: [
+            { id: null, category: 'FOREMAN', description: null, quantity: 1, hours: 6, rate: 117 },
+          ],
+        },
+        { taskId: 21, lines: [] },
+      ],
+    } satisfies SaveCostsRequest);
+    // The server saved no name: the form shows what it returned.
+    expect(nameField()).toHaveValue('');
+    expect(footerTotal()).toBe('$702.00');
+  });
+
+  it('spec "Reporte en borrador": a DRAFT (Change Order 9) shows the breakdown with its saved adjustment and no inputs', async () => {
+    const order9 = fixtureOrder(9);
+    expect(order9.orderStatus).toBe('DRAFT');
+    seedCosts(store, order9, {
+      changeOrderId: 9,
+      subtotal: 702,
+      adjustmentPercent: 5,
+      adjustmentLabel: 'Taxes',
+      adjustmentAmount: 35.1,
+      amount: 737.1,
+      tasks: [
+        {
+          taskId: order9.tasks[0].id,
+          subtotal: 702,
+          lines: [
+            {
+              id: 1,
+              category: 'FOREMAN',
+              description: null,
+              quantity: 1,
+              hours: 6,
+              rate: 117,
+              total: 702,
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/change-orders/9');
+    await costsLoaded();
+
+    const summary = orderSummary();
+    expect(within(summary).queryAllByRole('textbox')).toEqual([]);
+    expect(summary.querySelectorAll('input, textarea, select')).toHaveLength(0);
+    expect(summaryAmount('Subtotal')).toBe('$702.00');
+    expect(summaryAmount('Taxes (5%)')).toBe('$35.10');
+    expect(summaryAmount('Order total')).toBe('$737.10');
+    expect(footerTotal()).toBe('$737.10');
+  });
+
+  it('a DRAFT without an adjustment shows Subtotal and Order total only', async () => {
+    renderApp('/change-orders/9');
+    await costsLoaded();
+
+    expect(within(orderSummary()).queryAllByRole('textbox')).toEqual([]);
+    expect(within(orderSummary()).queryByText(/%\)$/)).toBeNull();
+    expect(summaryAmount('Subtotal')).toBe('$0.00');
+    expect(summaryAmount('Order total')).toBe('$0.00');
+  });
+
+  it('a 400 of the server on the adjustment shows "The server rejected some costs. Check them and try again." and keeps it', async () => {
+    server.use(http.put(costsUrl(20), () => errorResponse(400, 'Validation failed')));
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '5');
+
+    await user.click(saveButton());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The server rejected some costs. Check them and try again.');
+    expect(nameField()).toHaveValue('Taxes');
+    expect(percentField()).toHaveValue('5');
+    expect(footerTotal()).toBe('$1,808.10');
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it('endSession keeps the adjustment in the draft, and restoring it brings it back', async () => {
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '5');
+
+    act(() => endSession('refresh-failed'));
+
+    const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null') as {
+      values: CostFormValues;
+    } | null;
+    expect(stored?.values).toMatchObject({ adjustmentPercent: '5', adjustmentLabel: 'Taxes' });
+
+    act(() => tokenStore.setTokens({ token: 'new-token' }));
+    await costsLoaded();
+    await user.click(await screen.findByRole('button', { name: 'Restore draft' }));
+
+    expect(await screen.findByText('Draft restored. Review and save.')).toBeInTheDocument();
+    expect(nameField()).toHaveValue('Taxes');
+    expect(percentField()).toHaveValue('5');
+    expect(summaryAmount('Order total')).toBe('$1,808.10');
+    expect(footerTotal()).toBe('$1,808.10');
+  });
+
+  it('restoring a draft saved before the adjustment existed keeps the saved 5 % "Taxes"', async () => {
+    seedCosts(store, changeOrder20, taxedCosts);
+    // Only tasks: the shape of a draft saved before group 17.
+    storeDraft({ tasks: draftValues.tasks });
+    const { user } = renderApp();
+    await costsLoaded();
+
+    await user.click(screen.getByRole('button', { name: 'Restore draft' }));
+
+    expect(await screen.findByText('Draft restored. Review and save.')).toBeInTheDocument();
+    expect(subtotalOf(19)).toBe('$2,720.00');
+    expect(nameField()).toHaveValue('Taxes');
+    expect(percentField()).toHaveValue('5');
+    // Task 19 from the draft ($2,720.00) + task 21 of the draft, empty: 2720 × 5 % = 136.
+    expect(summaryAmount('Subtotal')).toBe('$2,720.00');
+    expect(summaryAmount('Taxes (5%)')).toBe('$136.00');
+    expect(footerTotal()).toBe('$2,856.00');
+  });
+
+  it('at 375 px the summary fields are stacked before the breakdown and the percentage uses inputMode="decimal"', async () => {
+    useViewport(375);
+    const { user } = renderApp();
+    await costsLoaded();
+    await captureTask19(user, 'Taxes', '5');
+
+    expect(percentField()).toHaveAttribute('inputmode', 'decimal');
+    const subtotalLabel = within(orderSummary()).getByText('Subtotal');
+    expect(
+      percentField().compareDocumentPosition(subtotalLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(summaryAmount('Order total')).toBe('$1,808.10');
+    await user.click(saveButton());
+    expect(await screen.findByText('Costs saved')).toBeInTheDocument();
   });
 });

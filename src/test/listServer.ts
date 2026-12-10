@@ -30,6 +30,8 @@ export function seedCosts(
   costs: ChangeOrderCosts,
 ): void {
   const body: SaveCostsRequest = {
+    adjustmentPercent: costs.adjustmentPercent,
+    adjustmentLabel: costs.adjustmentLabel,
     tasks: costs.tasks.map((task) => ({
       taskId: task.taskId,
       lines: task.lines.map((line) => ({
